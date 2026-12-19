@@ -2,6 +2,8 @@
 
 A Minecraft mod (Fabric, **Minecraft 1.21.5**) where the world starts out invisible and you and your friends paint it back in.
 
+![Painting the Dirt block](screenshots/painting-dirt.png)
+
 - Every block starts **see-through**. You can walk on it and mine it, but you can't see it.
 - The first time anyone breaks a block nobody has painted yet, a **paint editor** opens.
 - What you paint becomes how **every** block of that type looks, for everyone on the server, **forever**. Once something is painted, nobody can change it.
