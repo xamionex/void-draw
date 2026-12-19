@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "paintedvoid",
+  "version": "${version}",
+  "name": "Void Draw",
+  "description": "The world starts as an invisible void. Break a block (or pick up an item) and you get to paint its texture - for everyone, forever.",
+  "authors": ["You & friends"],
+  "license": "MIT",
+  "icon": "assets/paintedvoid/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.paintedvoid.PaintedVoid"],
+    "client": ["com.paintedvoid.client.PaintedVoidClient"]
+  },
+  "mixins": [
+    { "config": "paintedvoid.client.mixins.json", "environment": "client" }
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.5",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "breaks": {
+    "sodium": "*"
+  }
+}

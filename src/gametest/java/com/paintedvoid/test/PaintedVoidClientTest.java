@@ -1,0 +1,127 @@
+package com.paintedvoid.test;
+
+import com.paintedvoid.client.PaintScreen;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.GameMode;
+
+public class PaintedVoidClientTest implements FabricClientGameTest {
+    private static ServerPlayerEntity player(net.minecraft.server.MinecraftServer s) {
+        return s.getPlayerManager().getPlayerList().get(0);
+    }
+
+    private void paint(ClientGameTestContext ctx, String shot, int a, int b) {
+        paint(ctx, shot, a, b, 0, 0);
+    }
+
+    /** ringA/ringB != 0: also paint different rings on the top and bottom faces only. */
+    private void paint(ClientGameTestContext ctx, String shot, int a, int b, int ringA, int ringB) {
+        ctx.waitForScreen(PaintScreen.class);
+        ctx.runOnClient(c -> ((PaintScreen) c.currentScreen).testPattern(a, b));
+        if (ringA != 0) ctx.runOnClient(c -> {
+            PaintScreen s = (PaintScreen) c.currentScreen;
+            s.testRings(0, ringA, ringB);
+            s.testRings(1, ringA, ringB);
+        });
+        ctx.waitTicks(2);
+        ctx.takeScreenshot(shot);
+        ctx.runOnClient(c -> ((PaintScreen) c.currentScreen).testSubmit());
+        ctx.waitFor(c -> !(c.currentScreen instanceof PaintScreen) || ((PaintScreen) c.currentScreen).isFresh(), 100);
+        ctx.waitTicks(5);
+    }
+
+    @Override
+    public void runTest(ClientGameTestContext ctx) {
+        try (TestSingleplayerContext sp = ctx.worldBuilder().create()) {
+            sp.getClientWorld().waitForChunksRender();
+            sp.getServer().runCommand("gamemode survival @a");
+            sp.getServer().runCommand("tp @a 0 -60 0 0 35");
+            sp.getServer().runCommand("setblock 2 -60 3 oak_log");
+            sp.getServer().runCommand("setblock 2 -59 3 oak_log");
+            sp.getServer().runCommand("setblock 2 -58 3 oak_leaves");
+            sp.getServer().runCommand("setblock 0 -60 3 oak_log[axis=x]");
+            sp.getServer().runCommand("setblock -2 -60 3 oak_log");
+            ctx.waitTicks(20);
+            sp.getClientWorld().waitForChunksRender();
+            ctx.takeScreenshot("pv_1_void");
+
+            // break a grass block -> painter opens
+            sp.getServer().runOnServer(s -> player(s).interactionManager.tryBreakBlock(new BlockPos(1, -61, 2)));
+            paint(ctx, "pv_2_painter_grass", 0xFF4CAF50, 0xFF2E7D32);
+            sp.getClientWorld().waitForChunksRender();
+            ctx.takeScreenshot("pv_3_grass_painted");
+
+            // grass drops dirt -> picking it up asks for dirt; also break a log
+            sp.getServer().runOnServer(s -> player(s).getInventory().insertStack(new ItemStack(Items.DIRT, 2)));
+            paint(ctx, "pv_4_painter_dirt", 0xFF8D5A32, 0xFF6B3E1E);
+            sp.getServer().runOnServer(s -> player(s).interactionManager.tryBreakBlock(new BlockPos(2, -60, 3)));
+            paint(ctx, "pv_5_painter_log", 0xFF7A3FC9, 0xFF4A2080, 0xFFF5D33A, 0xFFF08A24);
+            sp.getServer().runOnServer(s -> player(s).getInventory().insertStack(new ItemStack(Items.DIAMOND, 3)));
+            paint(ctx, "pv_6_painter_diamond", 0xFF6FE3E0, 0xFF1F9C99);
+            // a pool of water in front, then step into water -> painter for water
+            sp.getServer().runCommand("fill -3 -61 5 3 -61 8 water");
+            sp.getServer().runCommand("setblock 0 -60 0 water");
+            ctx.waitForScreen(PaintScreen.class);
+            ctx.runOnClient(c -> {
+                var scr = (PaintScreen) c.currentScreen;
+                scr.testOpacityDrag();
+            });
+            paint(ctx, "pv_6b_painter_water", 0x993F76E4, 0x99A8D8FF);
+            sp.getServer().runCommand("setblock 0 -60 0 air");
+            ctx.waitTicks(20);
+            sp.getClientWorld().waitForChunksRender();
+            ctx.takeScreenshot("pv_7_world_after");
+            sp.getServer().runCommand("tp @a 0 -56.5 -1 0 50");
+            ctx.waitTicks(10);
+            sp.getClientWorld().waitForChunksRender();
+            ctx.takeScreenshot("pv_7b_logs_from_above");
+            sp.getServer().runCommand("tp @a -1.5 -57 1.5 0 60");
+            ctx.waitTicks(10);
+            sp.getClientWorld().waitForChunksRender();
+            ctx.takeScreenshot("pv_7c_upright_log_top");
+            sp.getServer().runCommand("tp @a 0 -60 0 0 90");
+            ctx.waitTicks(10);
+            sp.getClientWorld().waitForChunksRender();
+            ctx.takeScreenshot("pv_8_looking_down");
+
+            // one cow in the open, one sealed in a (clear) stone room: only the first should show
+            sp.getServer().runCommand("fill -8 -61 10 -4 -57 14 stone hollow");
+            sp.getServer().runCommand("summon cow -6 -60 12 {NoAI:1b,Tags:[\"hidden\"]}");
+            sp.getServer().runCommand("summon cow 4 -60 12 {NoAI:1b,Tags:[\"open\"]}");
+            sp.getServer().runCommand("tp @a 0 -60 3 0 10");
+            ctx.waitTicks(20);
+            sp.getClientWorld().waitForChunksRender();
+            ctx.takeScreenshot("pv_9_mob_in_clear_room");
+            ctx.runOnClient(c -> {
+                var cam = c.gameRenderer.getCamera().getPos();
+                for (var e : c.world.getEntities()) {
+                    if (!(e instanceof net.minecraft.entity.passive.CowEntity)) continue;
+                    boolean seen = com.paintedvoid.client.EntityOcclusion.canSee(e, cam.x, cam.y, cam.z);
+                    boolean want = e.getX() > 0;
+                    System.out.println("[pv-test] cow at x=" + e.getX() + " visible=" + seen);
+                    if (seen != want) throw new AssertionError("cow at x=" + e.getX() + " visible=" + seen);
+                }
+            });
+            // open a window in the room: now the cow is visible through it
+            sp.getServer().runCommand("setblock -4 -60 12 air");
+            sp.getServer().runCommand("setblock -4 -59 12 air");
+            sp.getServer().runCommand("tp @a 2 -60 12 90 10");
+            ctx.waitTicks(10);
+            sp.getClientWorld().waitForChunksRender();
+            ctx.takeScreenshot("pv_9b_mob_through_window");
+            ctx.runOnClient(c -> {
+                var cam = c.gameRenderer.getCamera().getPos();
+                for (var e : c.world.getEntities())
+                    if (e.getX() < 0
+                            && !com.paintedvoid.client.EntityOcclusion.canSee(e, cam.x, cam.y, cam.z))
+                        throw new AssertionError("cow should be visible through the window");
+            });
+        }
+    }
+}
