@@ -68,7 +68,8 @@ public class PaintScreen extends Screen {
 
     private Tool tool = Tool.BRUSH;
     private boolean mirror, trace, submitted, confirming;
-    private boolean allFaces = true;
+    /** Faces painted together: whatever you paint on the canvas goes on all of them. */
+    private final boolean[] linked = {true, true, true, true, true, true};
     private int face = 1; // the face on the canvas (Direction ordinal)
     private int brushSize = 1;
     private float hue = 0.33f, sat = 0.6f, val = 0.7f;
@@ -222,7 +223,7 @@ public class PaintScreen extends Screen {
                 .dimensions(bx, by + 4 * (bh + 2), bw, bh).build());
 
         if (block) {
-            allBtn = addDrawableChild(ButtonWidget.builder(Text.empty(), b -> setAllFaces(!allFaces))
+            allBtn = addDrawableChild(ButtonWidget.builder(Text.empty(), b -> setAllFaces(!allFaces()))
                     .dimensions(bx, by + 5 * (bh + 2) + 6, bw, bh).build());
             int tw = (canvasW - 5 * 2) / 6;
             for (int i = 0; i < 6; i++) {
@@ -269,9 +270,9 @@ public class PaintScreen extends Screen {
         mirrorBtn.setMessage(Text.literal("Mirror: " + (mirror ? "ON" : "off")));
         traceBtn.setMessage(Text.literal("Trace: " + (trace ? "ON" : "off")));
         fillBtn.setMessage(Text.literal(shape != null ? (piece < 0 ? "Fill all" : "Fill " + shape.pieces[piece])
-                : faces > 1 && !allFaces ? "Fill face" : "Fill all"));
+                : faces > 1 && !allFaces() ? (linkedCount() > 1 ? "Fill faces" : "Fill face") : "Fill all"));
         if (allBtn != null) {
-            allBtn.setMessage(allFaces ? Text.literal("All faces: ON").formatted(Formatting.GREEN) : Text.literal("All faces: off"));
+            allBtn.setMessage(allFaces() ? Text.literal("All faces: ON").formatted(Formatting.GREEN) : Text.literal("All faces: off"));
         }
         doneBtn.setMessage(confirming
                 ? Text.literal("Sure? Forever!").formatted(Formatting.GOLD)
@@ -280,27 +281,62 @@ public class PaintScreen extends Screen {
 
     // ------------------------------------------------------------------ faces
 
+    private int linkedCount() {
+        int n = 0;
+        for (boolean b : linked) if (b) n++;
+        return n;
+    }
+
+    private boolean allFaces() {
+        return linkedCount() == 6;
+    }
+
+    /** Click a face: edit just that one. Shift-click: add it to (or take it out of) the faces you're editing. */
     private void selectFace(int f) {
+        if (hasShiftDown()) { toggleFace(f); return; }
         face = f;
-        if (allFaces) setAllFaces(false);
+        Arrays.fill(linked, false);
+        linked[f] = true;
+        refreshButtons();
+    }
+
+    /** Adding a face copies the face you're looking at onto it, so they match from then on. */
+    private void toggleFace(int f) {
+        if (linked[f]) {
+            if (linkedCount() == 1) return;
+            linked[f] = false;
+            if (f == face) for (int i = 0; i < 6; i++) if (linked[i]) { face = i; break; }
+        } else {
+            pushUndo();
+            linked[f] = true;
+            syncAll();
+        }
         refreshButtons();
     }
 
     /** Turning "All faces" on copies the face you're looking at onto every side. */
     private void setAllFaces(boolean on) {
-        if (on && !allFaces) {
+        if (on && !allFaces()) {
             pushUndo();
-            allFaces = true;
+            Arrays.fill(linked, true);
             syncAll();
-        } else {
-            allFaces = on;
+        } else if (!on) {
+            Arrays.fill(linked, false);
+            linked[face] = true;
         }
         refreshButtons();
     }
 
     private void syncAll() {
-        if (!allFaces || faces == 1) return;
-        for (int f = 0; f < faces; f++) if (f != face) System.arraycopy(pixels, face * P, pixels, f * P, P);
+        if (faces == 1) return;
+        for (int f = 0; f < faces; f++) if (f != face && linked[f]) System.arraycopy(pixels, face * P, pixels, f * P, P);
+    }
+
+    /** "Top + North" etc. */
+    private String linkedNames() {
+        StringBuilder b = new StringBuilder();
+        for (int f : TAB_FACES) if (linked[f]) b.append(b.isEmpty() ? "" : " + ").append(PaintKeys.FACE_NAMES[f]);
+        return b.toString();
     }
 
     private int off() {
@@ -841,7 +877,7 @@ public class PaintScreen extends Screen {
             case GLFW.GLFW_KEY_I -> tool = Tool.PICKER;
             case GLFW.GLFW_KEY_M -> mirror = !mirror;
             case GLFW.GLFW_KEY_T -> trace = reference != null && !trace;
-            case GLFW.GLFW_KEY_A -> { if (faces > 1) setAllFaces(!allFaces); }
+            case GLFW.GLFW_KEY_A -> { if (faces > 1) setAllFaces(!allFaces()); }
             default -> { return super.keyPressed(keyCode, scanCode, modifiers); }
         }
         refreshButtons();
@@ -901,11 +937,12 @@ public class PaintScreen extends Screen {
         }
         for (int f = 0; f < 6; f++) if (faceVisible(f)) outline(vc, m, f, 1f, 0x60FFFFFF);
         int hover = dragging == 0 && inPreview(mouseX, mouseY) ? faceAt(mouseX, mouseY) : -1;
-        if (hover >= 0 && (allFaces || hover != face)) outline(vc, m, hover, 1.5f, 0xFFFFFFFF);
-        if (allFaces) {
-            for (int f = 0; f < 6; f++) if (faceVisible(f)) outline(vc, m, f, 1.5f, 0xFF55FF55);
-        } else if (faceVisible(face)) {
-            outline(vc, m, face, 2f, 0xFFFFFF00);
+        if (hover >= 0 && (allFaces() || hover != face)) outline(vc, m, hover, 1.5f, 0xFFFFFFFF);
+        boolean all = allFaces();
+        for (int f = 0; f < 6; f++) {
+            if (!linked[f] || !faceVisible(f)) continue;
+            if (all) outline(vc, m, f, 1.5f, 0xFF55FF55);
+            else outline(vc, m, f, f == face ? 2f : 1.5f, f == face ? 0xFFFFFF00 : 0xFF55DDFF);
         }
     }
 
@@ -919,10 +956,13 @@ public class PaintScreen extends Screen {
 
         // which face tab is active
         if (faces > 1) {
+            boolean all = allFaces();
             for (int i = 0; i < 6; i++) {
-                if (allFaces || TAB_FACES[i] == face) {
+                int f = TAB_FACES[i];
+                if (linked[f]) {
                     ButtonWidget t = tabs[i];
-                    ctx.drawBorder(t.getX() - 1, t.getY() - 1, t.getWidth() + 2, t.getHeight() + 2, allFaces ? 0xFF55FF55 : 0xFFFFFF00);
+                    int col = all ? 0xFF55FF55 : f == face ? 0xFFFFFF00 : 0xFF55DDFF;
+                    ctx.drawBorder(t.getX() - 1, t.getY() - 1, t.getWidth() + 2, t.getHeight() + 2, col);
                 }
             }
         }
@@ -941,7 +981,7 @@ public class PaintScreen extends Screen {
             ctx.fill(viewX, viewY, viewX + viewSize, viewY + viewSize, 0xFF2A2F3A);
             drawShape(ctx, mainView(), true, mouseX, mouseY);
         } else {
-        ctx.fill(canvasX - 2, canvasY - 2, canvasX + size + 2, canvasY + size + 2, allFaces || faces == 1 ? 0xFF000000 : 0xFF3A3A00);
+        ctx.fill(canvasX - 2, canvasY - 2, canvasX + size + 2, canvasY + size + 2, allFaces() || faces == 1 ? 0xFF000000 : 0xFF3A3A00);
         for (int y = 0; y < N; y++)
             for (int x = 0; x < N; x++) {
                 int px = canvasX + x * cell, py = canvasY + y * cell;
@@ -1033,12 +1073,15 @@ public class PaintScreen extends Screen {
             ctx.fill(prevX, prevY, prevX + prevSize, prevY + prevSize, 0x40000000);
             drawCube(ctx, mouseX, mouseY);
             int ty = prevY + prevSize + 3;
-            String editing = allFaces ? "Editing: all faces" : "Editing: " + PaintKeys.FACE_NAMES[face];
-            ctx.drawText(textRenderer, editing, prevX, ty, allFaces ? 0xFF55FF55 : 0xFFFFFF55, false);
-            if (ty + 30 <= doneBtn.getY()) {
-                ctx.drawText(textRenderer, "Drag to spin,", prevX, ty + 11, 0xFF777777, false);
-                ctx.drawText(textRenderer, "click a face to edit", prevX, ty + 20, 0xFF777777, false);
+            String editing = allFaces() ? "Editing: all faces" : "Editing: " + linkedNames();
+            int ly = ty;
+            for (var line : textRenderer.wrapLines(Text.literal(editing), Math.max(60, width - prevX - 4))) {
+                ctx.drawText(textRenderer, line, prevX, ly, allFaces() ? 0xFF55FF55 : 0xFFFFFF55, false);
+                ly += 9;
             }
+            String[] help = {"Drag to spin,", "click a face to edit,", "shift-click for several"};
+            for (int i = 0; i < help.length && ly + 2 + i * 9 + 9 <= doneBtn.getY(); i++)
+                ctx.drawText(textRenderer, help[i], prevX, ly + 2 + i * 9, 0xFF777777, false);
             int hf = dragging == 0 && inPreview(mouseX, mouseY) ? faceAt(mouseX, mouseY) : -1;
             if (hf >= 0) ctx.drawTooltip(textRenderer, Text.literal(PaintKeys.FACE_NAMES[hf] + " face"), mouseX, mouseY);
         } else {
@@ -1075,7 +1118,7 @@ public class PaintScreen extends Screen {
                     ? (pieceTabs.isEmpty() ? "Right-click = pick colour  |  arrow keys = turn"
                     : "Right-click = pick colour  |  keys 1-5 = pieces  |  arrow keys = turn")
                     : faces > 1
-                    ? "Right-click a pixel = pick its colour  |  keys 1-6 = faces, A = all faces"
+                    ? "Right-click = pick colour  |  1-6 = faces, shift = several, A = all"
                     : "Right-click a pixel = pick its colour").formatted(Formatting.DARK_GRAY), width / 2, height - 10, 0xFFFFFFFF);
     }
 
@@ -1090,12 +1133,14 @@ public class PaintScreen extends Screen {
 
     /** Paints rings on one face only (with "All faces" off), like the end of a log. */
     public void testRings(int f, int a, int b) {
-        selectFace(f);
+        if (f < 0) f = face; // -1: the face being edited, keeping any linked faces
+        else selectFace(f);
         for (int y = 0; y < N; y++)
             for (int x = 0; x < N; x++) {
                 double d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5));
                 pixels[f * P + y * N + x] = ((int) d) % 3 == 0 ? b : a;
             }
+        syncAll();
     }
 
     /** Fills the canvas with the brush (so the screenshot shows the opacity bar in use). */
@@ -1112,6 +1157,14 @@ public class PaintScreen extends Screen {
     public Identifier testKey() { return key; }
 
     public boolean isShape() { return shape != null; }
+
+    /** Edit just face f, then link the others as if shift-clicked. */
+    public void testLinkFaces(int f, int... more) {
+        face = f;
+        Arrays.fill(linked, false);
+        linked[f] = true;
+        for (int m : more) toggleFace(m);
+    }
 
     public void testPiece(int pc) { selectPiece(pc); }
 

@@ -75,6 +75,15 @@ public class PaintedVoidClientTest implements FabricClientGameTest {
             sp.getServer().runOnServer(s -> player(s).getInventory().insertStack(new ItemStack(Items.DIRT, 2)));
             paint(ctx, "pv_4_painter_dirt", 0xFF8D5A32, 0xFF6B3E1E);
             sp.getServer().runOnServer(s -> player(s).interactionManager.tryBreakBlock(new BlockPos(2, -60, 3)));
+            ctx.waitForScreen(PaintScreen.class);
+            ctx.runOnClient(c -> {
+                PaintScreen s = (PaintScreen) c.currentScreen;
+                s.testPattern(0xFF7A3FC9, 0xFF4A2080);
+                s.testLinkFaces(3, 1, 5); // south, shift-click top and east
+                s.testRings(-1, 0xFFF5D33A, 0xFFF08A24);
+            });
+            ctx.waitTicks(2);
+            ctx.takeScreenshot("pv_5a_painter_linked_faces");
             paint(ctx, "pv_5_painter_log", 0xFF7A3FC9, 0xFF4A2080, 0xFFF5D33A, 0xFFF08A24);
             sp.getServer().runOnServer(s -> player(s).getInventory().insertStack(new ItemStack(Items.DIAMOND, 3)));
             paint(ctx, "pv_6_painter_diamond", 0xFF6FE3E0, 0xFF1F9C99);

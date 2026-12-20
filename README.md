@@ -18,7 +18,7 @@ Every block looks like the sky, and every item, liquid and piece of armour start
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 1.21.5**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-draw-1.5.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-draw-1.5.2.jar`** from the [latest release](../../releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=1.21.5) for 1.21.5
 3. Start Minecraft with the **Fabric 1.21.5** profile.
 
