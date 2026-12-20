@@ -38,6 +38,30 @@ public final class PaintKeys {
 
     /** Face order matches Direction: down, up, north, south, west, east. */
     public static final String[] FACE_NAMES = {"Bottom", "Top", "North", "South", "West", "East"};
+    /** Worn armour uses the same six faces, named the way you'd think of them on a body. */
+    public static final String[] ARMOR_FACE_NAMES = {"Bottom", "Top", "Front", "Back", "Right", "Left"};
+
+    public static String[] faceNames(Identifier key) {
+        return isArmorKey(key) ? ARMOR_FACE_NAMES : FACE_NAMES;
+    }
+
+    /** How a kind of armour looks when worn, e.g. "minecraft:armor/iron" for all iron armour pieces. */
+    public static Identifier armor(net.minecraft.registry.RegistryKey<net.minecraft.item.equipment.EquipmentAsset> asset) {
+        return Identifier.of(asset.getValue().getNamespace(), "armor/" + asset.getValue().getPath());
+    }
+
+    public static boolean isArmorKey(Identifier key) {
+        return key.getPath().startsWith("armor/");
+    }
+
+    /** The worn-armour key for an item, if it's a helmet, chestplate, leggings or boots. */
+    public static Identifier armorOf(net.minecraft.item.ItemStack stack) {
+        var eq = stack.get(net.minecraft.component.DataComponentTypes.EQUIPPABLE);
+        if (eq == null || eq.assetId().isEmpty() || !eq.slot().isArmorSlot()) return null;
+        if (eq.slot().getType() != net.minecraft.entity.EquipmentSlot.Type.HUMANOID_ARMOR) return null;
+        if (stack.contains(net.minecraft.component.DataComponentTypes.GLIDER)) return null; // elytra aren't body armour
+        return armor(eq.assetId().get());
+    }
 
     /** Blocks get one painting per face; items and fluids get a single painting. */
     public static int faces(Identifier key) {
@@ -102,11 +126,21 @@ public final class PaintKeys {
             Identifier k = of(i);
             if (k != null) keys.add(k);
         }
+        for (Item i : Registries.ITEM) {
+            Identifier k = armorOf(i.getDefaultStack());
+            if (k != null) keys.add(k);
+        }
         return keys;
     }
 
     /** Human readable name for the paint screen. */
     public static net.minecraft.text.Text displayName(Identifier key) {
+        if (isArmorKey(key)) {
+            StringBuilder b = new StringBuilder();
+            for (String w : key.getPath().substring(6).split("_"))
+                if (!w.isEmpty()) b.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1)).append(' ');
+            return net.minecraft.text.Text.literal(b + "Armour (worn)");
+        }
         if (isItemKey(key)) {
             Identifier itemId = Identifier.of(key.getNamespace(), key.getPath().substring(5));
             return Registries.ITEM.get(itemId).getName();

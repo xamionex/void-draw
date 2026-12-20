@@ -18,7 +18,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Wraps every block model: renders nothing until the block is painted, then renders the
+ * Wraps every block model: a clear block keeps its normal shape (drawn as sky, see SkyBlocks); once painted it renders the
  * original shape with each face using its own painted face.
  */
 public final class PaintedBlockModel implements BlockStateModel {
@@ -85,7 +85,12 @@ public final class PaintedBlockModel implements BlockStateModel {
 
     @Override
     public void addParts(Random random, List<BlockModelPart> out) {
-        if (!PaintFlag.painted(block)) return;
+        if (!PaintFlag.painted(block)) {
+            // Clear block: keep its normal shape. It's drawn in the "solid" layer, which only blocks
+            // the view (see SkyBlocks), so you see the sky through it and nothing behind it.
+            wrapped.addParts(random, out);
+            return;
+        }
         int start = out.size();
         wrapped.addParts(random, out);
         for (int i = start; i < out.size(); i++) {

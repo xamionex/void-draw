@@ -47,6 +47,8 @@ public class PaintScreen extends Screen {
     private static final int[] TAB_FACES = {1, 0, 2, 3, 4, 5};
     private static final String[] MID = {"Bot", "Top", "N", "S", "W", "E"};
     private static final String[] TINY = {"B", "T", "N", "S", "W", "E"};
+    private static final String[] ARMOR_MID = {"Bot", "Top", "Front", "Back", "Right", "Left"};
+    private static final String[] ARMOR_TINY = {"B", "T", "F", "Bk", "R", "L"};
     /** Same shading Minecraft uses on each side of a block. */
     private static final float[] SHADE = {0.5f, 1f, 0.8f, 0.8f, 0.6f, 0.6f};
     private static final float[][] NORMALS = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
@@ -189,7 +191,8 @@ public class PaintScreen extends Screen {
             int tw = (canvasW - 5 * 2) / 6;
             for (int i = 0; i < 6; i++) {
                 int f = TAB_FACES[i];
-                String label = tw >= 38 ? PaintKeys.FACE_NAMES[f] : tw >= 22 ? MID[f] : TINY[f];
+                boolean armor = PaintKeys.isArmorKey(key);
+                String label = tw >= 38 ? PaintKeys.faceNames(key)[f] : tw >= 22 ? (armor ? ARMOR_MID : MID)[f] : (armor ? ARMOR_TINY : TINY)[f];
                 tabs[i] = addDrawableChild(ButtonWidget.builder(Text.literal(label), b -> selectFace(f))
                         .dimensions(canvasX + i * (tw + 2), tabY, tw, 16).build());
             }
@@ -723,14 +726,14 @@ public class PaintScreen extends Screen {
             ctx.fill(prevX, prevY, prevX + prevSize, prevY + prevSize, 0x40000000);
             drawCube(ctx, mouseX, mouseY);
             int ty = prevY + prevSize + 3;
-            String editing = allFaces ? "Editing: all faces" : "Editing: " + PaintKeys.FACE_NAMES[face];
+            String editing = allFaces ? "Editing: all faces" : "Editing: " + PaintKeys.faceNames(key)[face];
             ctx.drawText(textRenderer, editing, prevX, ty, allFaces ? 0xFF55FF55 : 0xFFFFFF55, false);
             if (ty + 30 <= doneBtn.getY()) {
                 ctx.drawText(textRenderer, "Drag to spin,", prevX, ty + 11, 0xFF777777, false);
                 ctx.drawText(textRenderer, "click a face to edit", prevX, ty + 20, 0xFF777777, false);
             }
             int hf = dragging == 0 && inPreview(mouseX, mouseY) ? faceAt(mouseX, mouseY) : -1;
-            if (hf >= 0) ctx.drawTooltip(textRenderer, Text.literal(PaintKeys.FACE_NAMES[hf] + " face"), mouseX, mouseY);
+            if (hf >= 0) ctx.drawTooltip(textRenderer, Text.literal(PaintKeys.faceNames(key)[hf] + " face"), mouseX, mouseY);
         } else {
             // tiled preview (3x3) so you can see how it repeats
             ctx.drawText(textRenderer, "Preview", prevX, canvasY, 0xFFAAAAAA, false);
@@ -794,6 +797,17 @@ public class PaintScreen extends Screen {
     public void testSubmit() {
         confirming = true;
         done();
+    }
+
+    public Identifier testKey() { return key; }
+
+    /** A 2-pixel-wide diagonal stick shape on a see-through background. */
+    public void testStick(int a, int b) {
+        java.util.Arrays.fill(pixels, 0);
+        for (int i = 1; i < N - 1; i++) {
+            pixels[(N - 1 - i) * N + i] = i % 2 == 0 ? a : b;
+            pixels[(N - 1 - i) * N + i + 1] = b;
+        }
     }
 
     public boolean isFresh() {

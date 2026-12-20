@@ -242,6 +242,17 @@ public final class PaintServer {
         }
     }
 
+    /** Called a few times a second: is anyone wearing armour whose worn look nobody has painted yet? */
+    public void scanArmor() {
+        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+            if (p.isSpectator()) continue;
+            for (net.minecraft.entity.EquipmentSlot slot : net.minecraft.entity.EquipmentSlot.values()) {
+                if (slot.getType() != net.minecraft.entity.EquipmentSlot.Type.HUMANOID_ARMOR) continue;
+                request(p, PaintKeys.armorOf(p.getEquippedStack(slot)), true);
+            }
+        }
+    }
+
     /** Called a few times a second: is anyone touching a liquid nobody has painted yet? */
     public void scanLiquids() {
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {

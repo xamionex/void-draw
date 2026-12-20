@@ -33,7 +33,13 @@ public final class PaintedItems {
         return CACHE.computeIfAbsent(original, k -> new IdentityHashMap<>()).computeIfAbsent(item, i -> {
             Identifier key = PaintKeys.of(i);
             Sprite s = key == null ? null : sprite(key);
-            return s == null ? original : Retexture.quads(original, s, PaintKeys.faces(key), q -> q.face().ordinal());
+            if (s == null) return original;
+            int[] px = ClientPaints.get(key);
+            if (px != null && PaintKeys.faces(key) == 1) {
+                List<BakedQuad> thick = ItemThickness.build(original, s, px);
+                if (thick != null) return thick;
+            }
+            return Retexture.quads(original, s, PaintKeys.faces(key), q -> q.face().ordinal());
         });
     }
 }

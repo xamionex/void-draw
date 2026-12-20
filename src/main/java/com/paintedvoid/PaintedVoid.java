@@ -48,6 +48,7 @@ public class PaintedVoid implements ModInitializer {
             if (paintServer == null) return;
             if (server.getTicks() % 20 == 0) paintServer.scanInventories();
             if (server.getTicks() % 4 == 0) paintServer.scanLiquids();
+            if (server.getTicks() % 4 == 2) paintServer.scanArmor();
         });
 
         ServerPlayNetworking.registerGlobalReceiver(Payloads.SubmitPaint.ID, (payload, ctx) -> {

@@ -7,16 +7,17 @@
     "AtlasLoaderMixin",
     "BasicItemModelMixin",
     "BlockEntityRenderDispatcherMixin",
-    "BlockMixin",
     "BlockRenderManagerMixin",
     "DrawContextAccessor",
-    "EntityRenderDispatcherMixin",
+    "EquipmentRendererMixin",
     "PaintFlagBlockMixin",
     "PaintFlagItemMixin",
     "RenderLayersMixin",
-    "SectionBuilderMixin",
+    "RenderPipelineAccessor",
     "SpriteAtlasTextureMixin",
     "SpriteContentsAccessor"
   ],
-  "injectors": { "defaultRequire": 1 }
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

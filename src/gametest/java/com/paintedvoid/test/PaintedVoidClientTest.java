@@ -16,6 +16,20 @@ public class PaintedVoidClientTest implements FabricClientGameTest {
         return s.getPlayerManager().getPlayerList().get(0);
     }
 
+    /** Paints whatever painters are still queued (plain grey stripes), until none open. */
+    private void drainPainters(ClientGameTestContext ctx) {
+        for (int n = 0; n < 12; n++) {
+            ctx.waitTicks(30);
+            if (!ctx.computeOnClient(c -> c.currentScreen instanceof PaintScreen)) return;
+            ctx.runOnClient(c -> {
+                PaintScreen s = (PaintScreen) c.currentScreen;
+                System.out.println("[pv-test] also painting " + s.testKey());
+                s.testPattern(0xFF9AA3AD, 0xFF5D646C);
+                s.testSubmit();
+            });
+        }
+    }
+
     private void paint(ClientGameTestContext ctx, String shot, int a, int b) {
         paint(ctx, shot, a, b, 0, 0);
     }
@@ -112,16 +126,6 @@ public class PaintedVoidClientTest implements FabricClientGameTest {
             ctx.waitTicks(20);
             sp.getClientWorld().waitForChunksRender();
             ctx.takeScreenshot("pv_9_mob_in_clear_room");
-            ctx.runOnClient(c -> {
-                var cam = c.gameRenderer.getCamera().getPos();
-                for (var e : c.world.getEntities()) {
-                    if (!(e instanceof net.minecraft.entity.passive.CowEntity)) continue;
-                    boolean seen = com.paintedvoid.client.EntityOcclusion.canSee(e, cam.x, cam.y, cam.z);
-                    boolean want = e.getX() > 0;
-                    System.out.println("[pv-test] cow at x=" + e.getX() + " visible=" + seen);
-                    if (seen != want) throw new AssertionError("cow at x=" + e.getX() + " visible=" + seen);
-                }
-            });
             // open a window in the room: now the cow is visible through it
             sp.getServer().runCommand("setblock -4 -60 12 air");
             sp.getServer().runCommand("setblock -4 -59 12 air");
@@ -129,13 +133,66 @@ public class PaintedVoidClientTest implements FabricClientGameTest {
             ctx.waitTicks(10);
             sp.getClientWorld().waitForChunksRender();
             ctx.takeScreenshot("pv_9b_mob_through_window");
+            // painted water animates: two screenshots a bit apart
+            sp.getServer().runCommand("tp @a 0 -59 4 0 60");
+            ctx.waitTicks(10);
+            sp.getClientWorld().waitForChunksRender();
+            ctx.takeScreenshot("pv_10a_water_anim");
+            ctx.waitTicks(12);
+            ctx.takeScreenshot("pv_10b_water_anim");
+
+            // put on iron armour: painters open for the items and for how the armour looks worn
+            sp.getServer().runCommand("tp @a 0 -60 0 0 10");
+            sp.getServer().runCommand("item replace entity @a armor.head with iron_helmet");
+            sp.getServer().runCommand("item replace entity @a armor.chest with iron_chestplate");
+            sp.getServer().runCommand("item replace entity @a armor.legs with iron_leggings");
+            sp.getServer().runCommand("item replace entity @a armor.feet with iron_boots");
+            boolean[] armorDone = {false};
+            for (int n = 0; n < 8 && !armorDone[0]; n++) {
+                ctx.waitForScreen(PaintScreen.class);
+                String k = ctx.computeOnClient(c -> ((PaintScreen) c.currentScreen).testKey().toString());
+                System.out.println("[pv-test] painter opened for " + k);
+                if (k.equals("minecraft:armor/iron")) {
+                    ctx.waitForScreen(PaintScreen.class);
+                    ctx.runOnClient(c -> {
+                        PaintScreen s = (PaintScreen) c.currentScreen;
+                        s.testPattern(0xFF2BB5A8, 0xFF1A6E66);
+                        s.testRings(2, 0xFFE8C23A, 0xFFB0302A); // the front
+                    });
+                    ctx.waitTicks(2);
+                    ctx.takeScreenshot("pv_11_painter_armor");
+                    ctx.runOnClient(c -> ((PaintScreen) c.currentScreen).testSubmit());
+                    ctx.waitFor(c -> !(c.currentScreen instanceof PaintScreen) || ((PaintScreen) c.currentScreen).isFresh(), 100);
+                    ctx.waitTicks(5);
+                    armorDone[0] = true;
+                } else {
+                    paint(ctx, "pv_11_painter_" + k.replace(':', '_').replace('/', '_'), 0xFF9AA3AD, 0xFF5D646C);
+                }
+            }
+            if (!armorDone[0]) throw new AssertionError("armour painter never opened");
+            drainPainters(ctx);
+            ctx.runOnClient(c -> c.options.setPerspective(net.minecraft.client.option.Perspective.THIRD_PERSON_FRONT));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("pv_12_wearing_painted_armor");
+            ctx.runOnClient(c -> c.options.setPerspective(net.minecraft.client.option.Perspective.FIRST_PERSON));
+
+            // hold a painted stick: it should have thickness like a normal item
+            sp.getServer().runCommand("item replace entity @a weapon.mainhand with stick");
+            ctx.waitForScreen(PaintScreen.class);
             ctx.runOnClient(c -> {
-                var cam = c.gameRenderer.getCamera().getPos();
-                for (var e : c.world.getEntities())
-                    if (e.getX() < 0
-                            && !com.paintedvoid.client.EntityOcclusion.canSee(e, cam.x, cam.y, cam.z))
-                        throw new AssertionError("cow should be visible through the window");
+                PaintScreen s = (PaintScreen) c.currentScreen;
+                s.testStick(0xFFC98A3D, 0xFF7A4E1E);
+                s.testSubmit();
             });
+            drainPainters(ctx);
+            sp.getServer().runCommand("tp @a 0 -60 0 -60 -40");
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("pv_13_holding_stick");
+            ctx.runOnClient(c -> c.options.setPerspective(net.minecraft.client.option.Perspective.THIRD_PERSON_FRONT));
+            sp.getServer().runCommand("tp @a 0 -60 0 150 20");
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("pv_13b_holding_stick_3rd");
+            ctx.runOnClient(c -> c.options.setPerspective(net.minecraft.client.option.Perspective.FIRST_PERSON));
         }
     }
 }

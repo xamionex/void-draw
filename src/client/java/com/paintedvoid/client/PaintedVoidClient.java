@@ -17,6 +17,8 @@ import net.minecraft.fluid.Fluids;
 public class PaintedVoidClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        SkyBlocks.init();
+
         ModelLoadingPlugin.register(ctx -> ctx.modifyBlockModelAfterBake().register((model, c) -> {
             var key = PaintKeys.of(c.state().getBlock());
             Sprite paint = c.baker().getSpriteGetter().get(

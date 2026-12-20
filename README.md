@@ -4,7 +4,7 @@ A Minecraft mod (Fabric, **Minecraft 1.21.5**) where the world starts out invisi
 
 ![Painting the Dirt block](screenshots/painting-dirt.png)
 
-Every block, item and liquid starts out see-through. The first time anyone breaks a block, picks up an item or touches a liquid that nobody has painted yet, a paint editor opens. Whatever you paint becomes how **every** one of those looks, for everyone, **forever**.
+Every block looks like the sky, and every item, liquid and piece of armour starts out invisible. The first time anyone breaks a block, picks up an item, touches a liquid or puts on armour that nobody has painted yet, a paint editor opens. Whatever you paint becomes how **every** one of those looks, for everyone, **forever**.
 
 ## How to install
 
@@ -18,7 +18,7 @@ Every block, item and liquid starts out see-through. The first time anyone break
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 1.21.5**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-draw-1.3.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-draw-1.4.0.jar`** from the [latest release](../../releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=1.21.5) for 1.21.5
 3. Start Minecraft with the **Fabric 1.21.5** profile.
 
