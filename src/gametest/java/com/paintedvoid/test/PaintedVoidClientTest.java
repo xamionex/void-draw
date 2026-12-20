@@ -68,12 +68,26 @@ public class PaintedVoidClientTest implements FabricClientGameTest {
             sp.getServer().runCommand("fill -3 -61 5 3 -61 8 water");
             sp.getServer().runCommand("setblock 0 -60 0 water");
             ctx.waitForScreen(PaintScreen.class);
+            // skip it with Esc: it must not come back while still standing in it...
+            ctx.runOnClient(c -> c.currentScreen.close());
+            ctx.waitTicks(40);
+            ctx.runOnClient(c -> {
+                if (c.currentScreen instanceof PaintScreen) throw new AssertionError("painter reopened while still in the water");
+            });
+            // ...but must come back after getting out and jumping in again
+            sp.getServer().runCommand("setblock 0 -60 0 air");
+            sp.getServer().runCommand("tp @a 0 -60 -4 0 35");
+            ctx.waitTicks(20);
+            sp.getServer().runCommand("setblock 0 -60 -4 water");
+            ctx.waitForScreen(PaintScreen.class);
+            System.out.println("[pv-test] water painter reopened after skipping");
             ctx.runOnClient(c -> {
                 var scr = (PaintScreen) c.currentScreen;
                 scr.testOpacityDrag();
             });
             paint(ctx, "pv_6b_painter_water", 0x993F76E4, 0x99A8D8FF);
-            sp.getServer().runCommand("setblock 0 -60 0 air");
+            sp.getServer().runCommand("setblock 0 -60 -4 air");
+            sp.getServer().runCommand("tp @a 0 -60 0 0 35");
             ctx.waitTicks(20);
             sp.getClientWorld().waitForChunksRender();
             ctx.takeScreenshot("pv_7_world_after");

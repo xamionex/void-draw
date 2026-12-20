@@ -32,7 +32,10 @@ public final class PaintServer {
     private final Map<Identifier, UUID> reservedBy = new HashMap<>();
     private final Map<UUID, Deque<Identifier>> queues = new HashMap<>();
     private final Map<UUID, Identifier> active = new HashMap<>();
-    private final Map<UUID, Long> snoozedUntil = new HashMap<>();
+    /** Things a player skipped (Esc / Later): picked-up items won't ask again until this time. */
+    private final Map<UUID, Map<Identifier, Long>> snoozedUntil = new HashMap<>();
+    /** Liquids a player skipped while standing in them: asks again once they've got out and back in. */
+    private final Map<UUID, Set<Identifier>> skippedLiquids = new HashMap<>();
     private Set<Identifier> validKeys;
 
     public PaintServer(MinecraftServer server) {
@@ -136,13 +139,23 @@ public final class PaintServer {
         queues.remove(id);
         active.remove(id);
         snoozedUntil.remove(id);
+        skippedLiquids.remove(id);
     }
 
     /** Ask this player to paint the given key (if nobody has yet). */
     public void request(ServerPlayerEntity player, Identifier key, boolean fromPickup) {
+        request(player, key, fromPickup, false);
+    }
+
+    private void request(ServerPlayerEntity player, Identifier key, boolean fromPickup, boolean fromTouch) {
         if (key == null || isPainted(key) || !isValid(key)) return;
         UUID id = player.getUuid();
-        if (fromPickup && snoozedUntil.getOrDefault(id, 0L) > System.currentTimeMillis()) return;
+        if (fromTouch) {
+            if (skippedLiquids.getOrDefault(id, Set.of()).contains(key)) return;
+        } else if (fromPickup) {
+            Map<Identifier, Long> sn = snoozedUntil.get(id);
+            if (sn != null && sn.getOrDefault(key, 0L) > System.currentTimeMillis()) return;
+        }
         UUID owner = reservedBy.get(key);
         if (owner != null) {
             if (!owner.equals(id) && !fromPickup) {
@@ -196,11 +209,22 @@ public final class PaintServer {
     public void onCancel(ServerPlayerEntity player, Identifier key) {
         UUID id = player.getUuid();
         if (!key.equals(active.get(id))) return;
-        // Closing the painter = "later": drop everything queued for this player.
+        // Closing the painter = "later": drop everything queued for this player, and don't ask about
+        // those again straight away. Only those things, and only for this player: anything else, or
+        // anyone else, can still open the painter. Breaking a block always asks.
+        long until = System.currentTimeMillis() + SNOOZE_MS;
+        List<Identifier> skipped = new ArrayList<>();
+        skipped.add(key);
+        Deque<Identifier> q = queues.remove(id);
+        if (q != null) skipped.addAll(q);
         active.remove(id);
         reservedBy.values().removeIf(id::equals);
-        queues.remove(id);
-        snoozedUntil.put(id, System.currentTimeMillis() + SNOOZE_MS);
+        Map<Identifier, Long> sn = snoozedUntil.computeIfAbsent(id, k -> new HashMap<>());
+        sn.values().removeIf(t -> t < System.currentTimeMillis());
+        for (Identifier k : skipped) {
+            sn.put(k, until);
+            if (PaintKeys.isLiquid(k)) skippedLiquids.computeIfAbsent(id, x -> new HashSet<>()).add(k);
+        }
     }
 
     /** Called every second: anything new in your inventory that nobody has painted yet? */
@@ -222,6 +246,7 @@ public final class PaintServer {
     public void scanLiquids() {
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
             if (p.isSpectator()) continue;
+            Set<Identifier> touching = new HashSet<>();
             var box = p.getBoundingBox().expand(0.05);
             var world = p.getServerWorld();
             for (net.minecraft.util.math.BlockPos pos : net.minecraft.util.math.BlockPos.iterate(
@@ -232,8 +257,13 @@ public final class PaintServer {
                 // only if the liquid actually reaches the player (not just the empty top of a shallow block)
                 double top = pos.getY() + fluid.getHeight(world, pos);
                 if (top < box.minY) continue;
-                request(p, PaintKeys.of(fluid.getBlockState().getBlock()), true);
+                Identifier key = PaintKeys.of(fluid.getBlockState().getBlock());
+                touching.add(key);
+                request(p, key, true, true);
             }
+            // got out of a liquid you skipped? next time you touch it, it asks again
+            Set<Identifier> skipped = skippedLiquids.get(p.getUuid());
+            if (skipped != null) skipped.retainAll(touching);
         }
     }
 
