@@ -262,6 +262,36 @@ public class PaintedVoidClientTest implements FabricClientGameTest {
             ctx.waitTicks(10);
             ctx.takeScreenshot("pv_15b_holding_shield_3rd");
             ctx.runOnClient(c -> c.options.setPerspective(net.minecraft.client.option.Perspective.FIRST_PERSON));
+            sp.getServer().runCommand("item replace entity @a weapon.offhand with air");
+
+            // a bed is painted on its real 3D shape, and placed it shows the painting
+            sp.getServer().runCommand("setblock 2 -60 3 red_bed[part=foot,facing=south]");
+            sp.getServer().runCommand("setblock 2 -60 4 red_bed[part=head,facing=south]");
+            ctx.waitTicks(5);
+            sp.getServer().runOnServer(s -> player(s).interactionManager.tryBreakBlock(new BlockPos(2, -60, 3)));
+            ctx.waitForScreen(PaintScreen.class);
+            int bc = ctx.computeOnClient(c -> {
+                PaintScreen s = (PaintScreen) c.currentScreen;
+                if (!s.testKey().toString().equals("minecraft:red_bed") || !s.isShape())
+                    throw new AssertionError("expected the 3D bed painter, got " + s.testKey());
+                s.testShapeFill(-1, 0xFF8A5A2E);  // wood everywhere
+                s.testShapeFill(0, 0xFFF0F0F0);   // head half
+                s.testShapeFill(1, 0xFF3A6FD8);   // foot half
+                s.testPiece(-1);
+                return s.testShapeClick(0xFFF5D33A, 30, 40);
+            });
+            System.out.println("[pv-test] clicking the 3D bed changed " + bc + " pixels");
+            if (bc == 0) throw new AssertionError("clicking the 3D bed painted nothing");
+            ctx.waitTicks(2);
+            ctx.takeScreenshot("pv_16_painter_bed");
+            ctx.runOnClient(c -> ((PaintScreen) c.currentScreen).testSubmit());
+            drainPainters(ctx);
+            sp.getServer().runCommand("setblock 2 -60 3 red_bed[part=foot,facing=south]");
+            sp.getServer().runCommand("setblock 2 -60 4 red_bed[part=head,facing=south]");
+            sp.getServer().runCommand("tp @a 0 -59 1 -40 40");
+            ctx.waitTicks(10);
+            sp.getClientWorld().waitForChunksRender();
+            ctx.takeScreenshot("pv_17_placed_bed");
         }
     }
 }

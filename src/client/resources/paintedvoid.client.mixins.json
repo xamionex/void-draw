@@ -6,6 +6,7 @@
   "client": [
     "AtlasLoaderMixin",
     "BasicItemModelMixin",
+    "BedBlockEntityRendererMixin",
     "BlockEntityRenderDispatcherMixin",
     "BlockRenderManagerMixin",
     "DrawContextAccessor",

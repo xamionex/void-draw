@@ -155,6 +155,9 @@ public class PaintScreen extends Screen {
             String asset = key.getPath().substring("armor/".length());
             any = readInto(out, Identifier.of(key.getNamespace(), "textures/entity/equipment/humanoid/" + asset + ".png"), 0, 32)
                     | readInto(out, Identifier.of(key.getNamespace(), "textures/entity/equipment/humanoid_leggings/" + asset + ".png"), 32, 32);
+        } else if (PaintKeys.isBedKey(key)) {
+            var bed = (net.minecraft.block.BedBlock) net.minecraft.registry.Registries.BLOCK.get(key);
+            any = readInto(out, Identifier.ofVanilla("textures/entity/bed/" + bed.getColor().asString() + ".png"), 0, 64);
         } else {
             any = readInto(out, Identifier.ofVanilla("textures/entity/shield_base_nopattern.png"), 0, 64);
         }
