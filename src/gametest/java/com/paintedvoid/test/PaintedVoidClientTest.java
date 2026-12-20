@@ -146,6 +146,19 @@ public class PaintedVoidClientTest implements FabricClientGameTest {
             ctx.waitTicks(20);
             sp.getClientWorld().waitForChunksRender();
             ctx.takeScreenshot("pv_9c_clear_middle_shows_sky");
+            // painted leaves with a clear middle: you see through to the cow behind
+            sp.getServer().runCommand("fill 3 -60 9 5 -59 9 birch_leaves[persistent=true]");
+            sp.getServer().runCommand("setblock 3 -60 1 birch_leaves[persistent=true]");
+            ctx.waitTicks(5);
+            sp.getServer().runOnServer(s -> player(s).interactionManager.tryBreakBlock(new BlockPos(3, -60, 1)));
+            ctx.waitForScreen(PaintScreen.class);
+            ctx.runOnClient(c -> ((PaintScreen) c.currentScreen).testFrame(0xFF3E8E2A));
+            ctx.runOnClient(c -> ((PaintScreen) c.currentScreen).testSubmit());
+            drainPainters(ctx);
+            sp.getServer().runCommand("tp @a 4 -60 7 0 0");
+            ctx.waitTicks(20);
+            sp.getClientWorld().waitForChunksRender();
+            ctx.takeScreenshot("pv_9d_leaves_see_through");
             sp.getServer().runCommand("fill 3 -60 9 5 -59 9 air");
 
             // painted water animates: two screenshots a bit apart

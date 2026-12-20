@@ -110,7 +110,8 @@ public final class PaintedBlockModel implements BlockStateModel {
     /**
      * In the world, a painted block is drawn twice: its normal shape in the "solid" layer, which only
      * blocks the view like a clear block does (see SkyBlocks), and its painting on top. So pixels left
-     * clear show the sky, not whatever is behind the block.
+     * clear show the sky, not whatever is behind the block. Blocks that are normally see-through
+     * (leaves, vines, grass, glass) skip the first part, so you see through their clear pixels.
      */
     @Override
     public void emitQuads(QuadEmitter emitter, BlockRenderView view, BlockPos pos, BlockState state, Random random,
@@ -122,10 +123,13 @@ public final class PaintedBlockModel implements BlockStateModel {
         List<BlockModelPart> list = new ArrayList<>();
         wrapped.addParts(random, list);
         BlendMode paintMode = BlendMode.fromRenderLayer(RenderLayers.getBlockLayer(state));
+        boolean seeThrough = SeeThrough.is(state);
         for (BlockModelPart original : list) {
-            emitter.pushTransform(blend(BlendMode.SOLID));
-            original.emitQuads(emitter, cullTest);
-            emitter.popTransform();
+            if (!seeThrough) { // leaves, glass etc: clear pixels stay see-through
+                emitter.pushTransform(blend(BlendMode.SOLID));
+                original.emitQuads(emitter, cullTest);
+                emitter.popTransform();
+            }
             emitter.pushTransform(blend(paintMode));
             parts.computeIfAbsent(original, Part::new).emitQuads(emitter, cullTest);
             emitter.popTransform();

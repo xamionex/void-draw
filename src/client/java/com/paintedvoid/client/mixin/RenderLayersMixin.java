@@ -18,6 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class RenderLayersMixin {
     @Inject(method = "getBlockLayer", at = @At("RETURN"), cancellable = true)
     private static void paintedvoid$layer(BlockState state, CallbackInfoReturnable<RenderLayer> cir) {
+        if (com.paintedvoid.client.SeeThrough.VANILLA.get()) return;
         cir.setReturnValue(paintedvoid$pick(state, cir.getReturnValue()));
     }
 
