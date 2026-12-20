@@ -27,7 +27,7 @@ public final class Payloads {
         public static final Id<SyncPaint> ID = id("sync_paint");
         public static final PacketCodec<RegistryByteBuf, SyncPaint> CODEC = PacketCodec.of(
                 (p, buf) -> { buf.writeIdentifier(p.key); buf.writeIntArray(p.pixels); buf.writeString(p.painter); },
-                buf -> new SyncPaint(buf.readIdentifier(), buf.readIntArray(PaintKeys.PIXELS * 6), buf.readString(64)));
+                buf -> new SyncPaint(buf.readIdentifier(), buf.readIntArray(PaintKeys.MAX_PIXELS), buf.readString(64)));
         @Override public Id<? extends CustomPayload> getId() { return ID; }
     }
 
@@ -36,7 +36,7 @@ public final class Payloads {
         public static final Id<SubmitPaint> ID = id("submit_paint");
         public static final PacketCodec<RegistryByteBuf, SubmitPaint> CODEC = PacketCodec.of(
                 (p, buf) -> { buf.writeIdentifier(p.key); buf.writeIntArray(p.pixels); },
-                buf -> new SubmitPaint(buf.readIdentifier(), buf.readIntArray(PaintKeys.PIXELS * 6)));
+                buf -> new SubmitPaint(buf.readIdentifier(), buf.readIntArray(PaintKeys.MAX_PIXELS)));
         @Override public Id<? extends CustomPayload> getId() { return ID; }
     }
 

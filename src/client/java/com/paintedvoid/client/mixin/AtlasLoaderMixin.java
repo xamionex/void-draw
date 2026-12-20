@@ -37,6 +37,7 @@ public class AtlasLoaderMixin {
         if (!paintedvoid$blocks) return;
         List<Function<SpriteOpener, SpriteContents>> list = new ArrayList<>(cir.getReturnValue());
         for (Identifier key : PaintKeys.allKeys()) {
+            if (PaintKeys.isShapeKey(key)) continue; // drawn with their own texture (see ShapeTextures)
             Identifier spriteId = PaintKeys.spriteId(key);
             list.add(opener -> {
                 int w = PaintKeys.imageWidth(key), h = PaintKeys.imageHeight(key);

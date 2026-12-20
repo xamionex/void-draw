@@ -133,6 +133,21 @@ public class PaintedVoidClientTest implements FabricClientGameTest {
             ctx.waitTicks(10);
             sp.getClientWorld().waitForChunksRender();
             ctx.takeScreenshot("pv_9b_mob_through_window");
+            // a painted block whose middle was left clear: the clear part shows sky, not the cow behind it
+            sp.getServer().runCommand("setblock 3 -60 1 cobblestone");
+            ctx.waitTicks(5);
+            sp.getServer().runOnServer(s -> player(s).interactionManager.tryBreakBlock(new BlockPos(3, -60, 1)));
+            ctx.waitForScreen(PaintScreen.class);
+            ctx.runOnClient(c -> ((PaintScreen) c.currentScreen).testFrame(0xFFD04A2A));
+            ctx.runOnClient(c -> ((PaintScreen) c.currentScreen).testSubmit());
+            drainPainters(ctx);
+            sp.getServer().runCommand("fill 3 -60 9 5 -59 9 cobblestone");
+            sp.getServer().runCommand("tp @a 4 -60 7 0 0");
+            ctx.waitTicks(20);
+            sp.getClientWorld().waitForChunksRender();
+            ctx.takeScreenshot("pv_9c_clear_middle_shows_sky");
+            sp.getServer().runCommand("fill 3 -60 9 5 -59 9 air");
+
             // painted water animates: two screenshots a bit apart
             sp.getServer().runCommand("tp @a 0 -59 4 0 60");
             ctx.waitTicks(10);
@@ -154,11 +169,19 @@ public class PaintedVoidClientTest implements FabricClientGameTest {
                 System.out.println("[pv-test] painter opened for " + k);
                 if (k.equals("minecraft:armor/iron")) {
                     ctx.waitForScreen(PaintScreen.class);
-                    ctx.runOnClient(c -> {
+                    int changed = ctx.computeOnClient(c -> {
                         PaintScreen s = (PaintScreen) c.currentScreen;
-                        s.testPattern(0xFF2BB5A8, 0xFF1A6E66);
-                        s.testRings(2, 0xFFE8C23A, 0xFFB0302A); // the front
+                        if (!s.isShape()) throw new AssertionError("armour should be painted in 3D");
+                        s.testShapeFill(0, 0xFF2BB5A8); // helmet
+                        s.testShapeFill(1, 0xFFE8C23A); // chest
+                        s.testShapeFill(2, 0xFF2F5FD0); // legs
+                        s.testShapeFill(3, 0xFF6B3E1E); // boots
+                        s.testPiece(-1);
+                        return s.testShapeClick(0xFFB0302A, 0, 0); // a red patch on the front, clicked on the model
                     });
+                    System.out.println("[pv-test] clicking the 3D armour changed " + changed + " pixels");
+                    if (changed == 0) throw new AssertionError("clicking the 3D model painted nothing");
+                    ctx.runOnClient(c -> ((PaintScreen) c.currentScreen).testShapeClick(0xFFB0302A, 30, 15));
                     ctx.waitTicks(2);
                     ctx.takeScreenshot("pv_11_painter_armor");
                     ctx.runOnClient(c -> ((PaintScreen) c.currentScreen).testSubmit());
@@ -192,6 +215,30 @@ public class PaintedVoidClientTest implements FabricClientGameTest {
             sp.getServer().runCommand("tp @a 0 -60 0 150 20");
             ctx.waitTicks(10);
             ctx.takeScreenshot("pv_13b_holding_stick_3rd");
+            ctx.runOnClient(c -> c.options.setPerspective(net.minecraft.client.option.Perspective.FIRST_PERSON));
+
+            // a shield is painted in 3D too, and held it shows the painting
+            sp.getServer().runCommand("item replace entity @a weapon.offhand with shield");
+            ctx.waitForScreen(PaintScreen.class);
+            int sc = ctx.computeOnClient(c -> {
+                PaintScreen s = (PaintScreen) c.currentScreen;
+                if (!s.testKey().toString().equals("minecraft:item/shield") || !s.isShape())
+                    throw new AssertionError("expected the 3D shield painter, got " + s.testKey());
+                s.testShapeFill(-1, 0xFF7A4E1E);
+                return s.testShapeClick(0xFFF5D33A, 0, 0);
+            });
+            System.out.println("[pv-test] clicking the 3D shield changed " + sc + " pixels");
+            ctx.runOnClient(c -> ((PaintScreen) c.currentScreen).testShapeClick(0xFFF5D33A, 20, 10));
+            ctx.waitTicks(2);
+            ctx.takeScreenshot("pv_14_painter_shield");
+            ctx.runOnClient(c -> ((PaintScreen) c.currentScreen).testSubmit());
+            drainPainters(ctx);
+            sp.getServer().runCommand("tp @a 0 -60 0 0 10");
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("pv_15_holding_shield");
+            ctx.runOnClient(c -> c.options.setPerspective(net.minecraft.client.option.Perspective.THIRD_PERSON_FRONT));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("pv_15b_holding_shield_3rd");
             ctx.runOnClient(c -> c.options.setPerspective(net.minecraft.client.option.Perspective.FIRST_PERSON));
         }
     }

@@ -38,11 +38,18 @@ public final class PaintKeys {
 
     /** Face order matches Direction: down, up, north, south, west, east. */
     public static final String[] FACE_NAMES = {"Bottom", "Top", "North", "South", "West", "East"};
-    /** Worn armour uses the same six faces, named the way you'd think of them on a body. */
-    public static final String[] ARMOR_FACE_NAMES = {"Bottom", "Top", "Front", "Back", "Right", "Left"};
 
-    public static String[] faceNames(Identifier key) {
-        return isArmorKey(key) ? ARMOR_FACE_NAMES : FACE_NAMES;
+    public static final Identifier SHIELD = Identifier.of("minecraft", "item/shield");
+
+    /** Biggest painting there is (a 64x64 shape texture); used to cap network messages. */
+    public static final int MAX_PIXELS = 64 * 64;
+
+    /**
+     * Things that aren't a plain cube or flat item (worn armour, the shield) are painted in 3D, straight
+     * onto their real shape. Their painting is a whole 64x64 texture laid out the way the game's model uses it.
+     */
+    public static boolean isShapeKey(Identifier key) {
+        return isArmorKey(key) || SHIELD.equals(key);
     }
 
     /** How a kind of armour looks when worn, e.g. "minecraft:armor/iron" for all iron armour pieces. */
@@ -65,6 +72,7 @@ public final class PaintKeys {
 
     /** Blocks get one painting per face; items and fluids get a single painting. */
     public static int faces(Identifier key) {
+        if (isShapeKey(key)) return 1;
         if (isItemKey(key)) return 1;
         if (isLiquid(key)) return 1;
         return 6;
@@ -76,18 +84,20 @@ public final class PaintKeys {
     }
 
     public static int pixels(Identifier key) {
+        if (isShapeKey(key)) return MAX_PIXELS;
         return faces(key) * PIXELS;
     }
 
     /** Six faces are stored as a 3x2 grid of 16x16 tiles (in the atlas and in saved PNGs). */
-    public static int imageWidth(Identifier key) { return faces(key) == 1 ? SIZE : SIZE * 3; }
-    public static int imageHeight(Identifier key) { return faces(key) == 1 ? SIZE : SIZE * 2; }
+    public static int imageWidth(Identifier key) { return isShapeKey(key) ? 64 : faces(key) == 1 ? SIZE : SIZE * 3; }
+    public static int imageHeight(Identifier key) { return isShapeKey(key) ? 64 : faces(key) == 1 ? SIZE : SIZE * 2; }
 
     public static int tileX(int face) { return (face % 3) * SIZE; }
     public static int tileY(int face) { return (face / 3) * SIZE; }
 
     /** Face-major pixel array (face * 256 + y * 16 + x) -> row-major image of imageWidth x imageHeight. */
     public static int[] toImage(Identifier key, int[] px) {
+        if (isShapeKey(key)) return px.clone();
         int w = imageWidth(key), h = imageHeight(key);
         int[] img = new int[w * h];
         for (int f = 0; f < faces(key); f++)
@@ -98,6 +108,7 @@ public final class PaintKeys {
     }
 
     public static int[] fromImage(Identifier key, int[] img) {
+        if (isShapeKey(key)) return img.clone();
         int w = imageWidth(key);
         int[] px = new int[pixels(key)];
         for (int f = 0; f < faces(key); f++)

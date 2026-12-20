@@ -54,7 +54,7 @@ public final class ClientPaints {
 
     /** Leaving a world: forget everything, the void returns. */
     public static void clear() {
-        WornArmor.clear();
+        ShapeTextures.clear();
         PAINTS.clear();
         PAINTERS.clear();
         for (Block b : Registries.BLOCK) ((PaintFlag) b).paintedvoid$setPainted(false);

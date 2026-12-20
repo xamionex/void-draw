@@ -14,6 +14,7 @@
     "PaintFlagItemMixin",
     "RenderLayersMixin",
     "RenderPipelineAccessor",
+    "ShieldModelRendererMixin",
     "SpriteAtlasTextureMixin",
     "SpriteContentsAccessor"
   ],

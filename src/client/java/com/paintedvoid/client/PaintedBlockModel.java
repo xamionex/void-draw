@@ -12,7 +12,16 @@ import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.random.Random;
+import net.fabricmc.fabric.api.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.renderer.v1.material.BlendMode;
+import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
+import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
+import net.fabricmc.fabric.api.renderer.v1.mesh.QuadTransform;
+import net.minecraft.client.render.RenderLayers;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.BlockRenderView;
 import org.jetbrains.annotations.Nullable;
+import java.util.function.Predicate;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -96,6 +105,50 @@ public final class PaintedBlockModel implements BlockStateModel {
         for (int i = start; i < out.size(); i++) {
             out.set(i, parts.computeIfAbsent(out.get(i), Part::new));
         }
+    }
+
+    /**
+     * In the world, a painted block is drawn twice: its normal shape in the "solid" layer, which only
+     * blocks the view like a clear block does (see SkyBlocks), and its painting on top. So pixels left
+     * clear show the sky, not whatever is behind the block.
+     */
+    @Override
+    public void emitQuads(QuadEmitter emitter, BlockRenderView view, BlockPos pos, BlockState state, Random random,
+                          Predicate<Direction> cullTest) {
+        if (!PaintFlag.painted(block)) {
+            wrapped.emitQuads(emitter, view, pos, state, random, cullTest);
+            return;
+        }
+        List<BlockModelPart> list = new ArrayList<>();
+        wrapped.addParts(random, list);
+        BlendMode paintMode = BlendMode.fromRenderLayer(RenderLayers.getBlockLayer(state));
+        for (BlockModelPart original : list) {
+            emitter.pushTransform(blend(BlendMode.SOLID));
+            original.emitQuads(emitter, cullTest);
+            emitter.popTransform();
+            emitter.pushTransform(blend(paintMode));
+            parts.computeIfAbsent(original, Part::new).emitQuads(emitter, cullTest);
+            emitter.popTransform();
+        }
+    }
+
+    private static final Map<BlendMode, QuadTransform> BLENDS = new ConcurrentHashMap<>();
+    private static final Map<RenderMaterial, RenderMaterial>[] MATERIALS = newMaterialMaps();
+
+    @SuppressWarnings("unchecked")
+    private static Map<RenderMaterial, RenderMaterial>[] newMaterialMaps() {
+        Map<RenderMaterial, RenderMaterial>[] m = new Map[BlendMode.values().length];
+        for (int i = 0; i < m.length; i++) m[i] = new ConcurrentHashMap<>();
+        return m;
+    }
+
+    /** Puts every quad in the given layer, keeping the rest of its material (shading etc). */
+    private static QuadTransform blend(BlendMode mode) {
+        return BLENDS.computeIfAbsent(mode, md -> q -> {
+            q.material(MATERIALS[md.ordinal()].computeIfAbsent(q.material(),
+                    base -> Renderer.get().materialFinder().copyFrom(base).blendMode(md).find()));
+            return true;
+        });
     }
 
     @Override

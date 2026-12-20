@@ -72,12 +72,16 @@ public final class PaintServer {
                     int[] px;
                     if (img.getWidth() == w && img.getHeight() == h) {
                         px = PaintKeys.fromImage(key, img.getRGB(0, 0, w, h, null, 0, w));
-                    } else if (img.getWidth() == PaintKeys.SIZE && img.getHeight() == PaintKeys.SIZE) {
+                    } else if (!PaintKeys.isShapeKey(key) && img.getWidth() == PaintKeys.SIZE && img.getHeight() == PaintKeys.SIZE) {
                         // older single-texture painting: use it on every face
                         int[] one = img.getRGB(0, 0, PaintKeys.SIZE, PaintKeys.SIZE, null, 0, PaintKeys.SIZE);
                         px = new int[PaintKeys.pixels(key)];
                         for (int f = 0; f < PaintKeys.faces(key); f++) System.arraycopy(one, 0, px, f * PaintKeys.PIXELS, PaintKeys.PIXELS);
-                    } else continue;
+                    } else {
+                        // e.g. armour painted flat in 1.4.0: it gets painted again, in 3D this time
+                        PaintedVoid.LOGGER.info("Void Draw: {} was painted in an older format; it can be painted again", key);
+                        continue;
+                    }
                     paints.put(key, px);
                 } catch (IOException e) {
                     PaintedVoid.LOGGER.warn("Could not read painting {}", p, e);

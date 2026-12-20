@@ -2,7 +2,7 @@ package com.paintedvoid.client.mixin;
 
 import com.paintedvoid.PaintKeys;
 import com.paintedvoid.client.ClientPaints;
-import com.paintedvoid.client.WornArmor;
+import com.paintedvoid.client.ShapeTextures;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexConsumerProvider;
@@ -49,7 +49,8 @@ public class EquipmentRendererMixin {
                                             ItemStack stack, MatrixStack matrices, VertexConsumerProvider consumers, int light,
                                             @Nullable Identifier texture) {
         Identifier key = paintedvoid$key(type, asset);
-        return RenderLayer.getArmorCutoutNoCull(key == null ? tex : WornArmor.texture(key, tex));
+        Identifier painted = key == null ? null : ShapeTextures.armor(key, type == EquipmentModel.LayerType.HUMANOID_LEGGINGS);
+        return RenderLayer.getArmorCutoutNoCull(painted == null ? tex : painted);
     }
 
     /** Painted armour shows the painted colours, not tinted by leather dye. */
