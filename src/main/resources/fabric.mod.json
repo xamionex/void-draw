@@ -13,6 +13,7 @@
     "client": ["com.paintedvoid.client.PaintedVoidClient"]
   },
   "mixins": [
+    "paintedvoid.mixins.json",
     { "config": "paintedvoid.client.mixins.json", "environment": "client" }
   ],
   "depends": {

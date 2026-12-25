@@ -12,6 +12,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,9 +41,7 @@ public class PaintedVoid implements ModInitializer {
         }));
 
         PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) -> {
-            if (paintServer != null && player instanceof ServerPlayer sp) {
-                paintServer.request(sp, PaintKeys.of(state.getBlock()), false);
-            }
+            if (player instanceof ServerPlayer sp) onBlockBroken(sp, state);
         });
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
@@ -67,5 +66,10 @@ public class PaintedVoid implements ModInitializer {
                             + " things so far (" + (100 * n / Math.max(1, t)) + "%)"), false);
                     return n;
                 })));
+    }
+
+    /** A player broke a block. There isn't an event for all of them, see ServerPlayerGameModeMixin. */
+    public static void onBlockBroken(ServerPlayer player, BlockState state) {
+        if (paintServer != null) paintServer.request(player, PaintKeys.of(state.getBlock()), false);
     }
 }
