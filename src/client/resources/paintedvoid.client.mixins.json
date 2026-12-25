@@ -18,7 +18,10 @@
     "ShieldSpecialRendererMixin",
     "SpriteContentsAccessor",
     "TerrainRenderPipelineVariantMixin",
-    "TextureAtlasMixin"
+    "TextureAtlasMixin",
+    "sodium.ChunkBuilderMeshingTaskMixin",
+    "sodium.RenderSectionManagerMixin",
+    "sodium.SodiumTerrainPipelinesMixin"
   ],
   "injectors": {
     "defaultRequire": 1

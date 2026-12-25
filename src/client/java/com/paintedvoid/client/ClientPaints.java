@@ -19,6 +19,7 @@ public final class ClientPaints {
     private static final Map<Identifier, String> PAINTERS = new ConcurrentHashMap<>();
     private static Map<Identifier, List<Object>> owners; // key -> blocks/items using it
     private static volatile boolean chunksDirty;
+    private static boolean updatingChunks;
 
     private ClientPaints() {}
 
@@ -74,10 +75,15 @@ public final class ClientPaints {
     private static void updateChunks(Minecraft client) {
         SectionPos center = SectionPos.of(client.gameRenderer.mainCamera().position());
         int distance = client.options.getEffectiveRenderDistance();
+        updatingChunks = true;
         client.levelExtractor.setSectionRangeDirty(
                 center.x() - distance, client.level.getMinSectionY(), center.z() - distance,
                 center.x() + distance, client.level.getMaxSectionY(), center.z() + distance);
+        updatingChunks = false;
     }
+
+    /** Are chunks being marked for an update because of a painting right now? */
+    public static boolean isUpdatingChunks() { return updatingChunks; }
 
     /** Ticks per pixel of movement: water drifts gently, lava oozes slower. */
     private static final int WATER_SPEED = 5, LAVA_SPEED = 12;

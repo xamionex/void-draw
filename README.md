@@ -16,4 +16,6 @@ Every block looks like the sky, and every item, liquid and piece of armour start
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
 3. Start Minecraft with the **Fabric 26.4.1** profile.
 
+It works with [Sodium](https://modrinth.com/mod/sodium) 0.9 too.
+
 To play together, everyone needs the mod installed. Worlds from the 1.21.5 version keep their paintings.

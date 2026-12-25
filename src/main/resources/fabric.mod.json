@@ -22,6 +22,6 @@
     "fabric-api": "*"
   },
   "breaks": {
-    "sodium": "*"
+    "sodium": ">=0.10.0-"
   }
 }
