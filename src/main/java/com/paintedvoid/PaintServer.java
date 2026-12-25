@@ -2,16 +2,17 @@ package com.paintedvoid;
 
 import com.paintedvoid.net.Payloads;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.fluid.Fluids;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.storage.LevelResource;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -24,6 +25,10 @@ import java.util.stream.Stream;
 public final class PaintServer {
     /** After closing the painter without finishing, inventory pickups won't re-open it for this long. */
     private static final long SNOOZE_MS = 60_000;
+
+    /** Ids that changed since Minecraft 1.21.5, so paintings from older worlds still find their block. */
+    private static final Map<Identifier, Identifier> RENAMED = Map.of(
+            Identifier.withDefaultNamespace("chain"), Identifier.withDefaultNamespace("iron_chain"));
 
     private final MinecraftServer server;
     private final Path dir;
@@ -40,7 +45,7 @@ public final class PaintServer {
 
     public PaintServer(MinecraftServer server) {
         this.server = server;
-        this.dir = server.getSavePath(WorldSavePath.ROOT).resolve("paintedvoid");
+        this.dir = server.getWorldPath(LevelResource.ROOT).resolve("paintedvoid");
         load();
     }
 
@@ -54,7 +59,12 @@ public final class PaintServer {
         String base = name.substring(0, name.length() - 4);
         int i = base.indexOf("__");
         if (i < 0) return null;
-        return Identifier.tryParse(base.substring(0, i) + ":" + base.substring(i + 2).replace('~', '/'));
+        return parseKey(base.substring(0, i) + ":" + base.substring(i + 2).replace('~', '/'));
+    }
+
+    private static Identifier parseKey(String s) {
+        Identifier key = Identifier.tryParse(s);
+        return key == null ? null : RENAMED.getOrDefault(key, key);
     }
 
     private void load() {
@@ -96,7 +106,7 @@ public final class PaintServer {
                 for (String line : Files.readAllLines(meta)) {
                     int t = line.indexOf('\t');
                     if (t > 0) {
-                        Identifier k = Identifier.tryParse(line.substring(0, t));
+                        Identifier k = parseKey(line.substring(0, t));
                         if (k != null) painters.put(k, line.substring(t + 1));
                     }
                 }
@@ -130,15 +140,15 @@ public final class PaintServer {
 
     // ---------------------------------------------------------------- flow
 
-    public void onJoin(ServerPlayerEntity player) {
+    public void onJoin(ServerPlayer player) {
         for (var e : paints.entrySet()) {
             ServerPlayNetworking.send(player, new Payloads.SyncPaint(e.getKey(), e.getValue(),
                     painters.getOrDefault(e.getKey(), "")));
         }
     }
 
-    public void onLeave(ServerPlayerEntity player) {
-        UUID id = player.getUuid();
+    public void onLeave(ServerPlayer player) {
+        UUID id = player.getUUID();
         reservedBy.values().removeIf(id::equals);
         queues.remove(id);
         active.remove(id);
@@ -147,13 +157,13 @@ public final class PaintServer {
     }
 
     /** Ask this player to paint the given key (if nobody has yet). */
-    public void request(ServerPlayerEntity player, Identifier key, boolean fromPickup) {
+    public void request(ServerPlayer player, Identifier key, boolean fromPickup) {
         request(player, key, fromPickup, false);
     }
 
-    private void request(ServerPlayerEntity player, Identifier key, boolean fromPickup, boolean fromTouch) {
+    private void request(ServerPlayer player, Identifier key, boolean fromPickup, boolean fromTouch) {
         if (key == null || isPainted(key) || !isValid(key)) return;
-        UUID id = player.getUuid();
+        UUID id = player.getUUID();
         if (fromTouch) {
             if (skippedLiquids.getOrDefault(id, Set.of()).contains(key)) return;
         } else if (fromPickup) {
@@ -163,10 +173,10 @@ public final class PaintServer {
         UUID owner = reservedBy.get(key);
         if (owner != null) {
             if (!owner.equals(id) && !fromPickup) {
-                ServerPlayerEntity other = server.getPlayerManager().getPlayer(owner);
+                ServerPlayer other = server.getPlayerList().getPlayer(owner);
                 String who = other != null ? other.getName().getString() : "someone";
-                player.sendMessage(Text.literal(who + " is painting ").append(PaintKeys.displayName(key))
-                        .append(" right now!").formatted(Formatting.GRAY), true);
+                player.sendOverlayMessage(Component.literal(who + " is painting ").append(PaintKeys.displayName(key))
+                        .append(" right now!").withStyle(ChatFormatting.GRAY));
             }
             return;
         }
@@ -175,8 +185,8 @@ public final class PaintServer {
         if (!active.containsKey(id)) openNext(player);
     }
 
-    private void openNext(ServerPlayerEntity player) {
-        UUID id = player.getUuid();
+    private void openNext(ServerPlayer player) {
+        UUID id = player.getUUID();
         Deque<Identifier> q = queues.get(id);
         while (q != null && !q.isEmpty()) {
             Identifier next = q.poll();
@@ -188,8 +198,8 @@ public final class PaintServer {
         active.remove(id);
     }
 
-    public void onSubmit(ServerPlayerEntity player, Identifier key, int[] px) {
-        UUID id = player.getUuid();
+    public void onSubmit(ServerPlayer player, Identifier key, int[] px) {
+        UUID id = player.getUUID();
         if (!key.equals(active.get(id))) return; // not yours to paint
         active.remove(id);
         reservedBy.remove(key);
@@ -200,18 +210,18 @@ public final class PaintServer {
             painters.put(key, name);
             save(key, copy, name);
             Payloads.SyncPaint msg = new Payloads.SyncPaint(key, copy, name);
-            for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+            for (ServerPlayer p : server.getPlayerList().getPlayers()) {
                 ServerPlayNetworking.send(p, msg);
             }
-            server.getPlayerManager().broadcast(Text.literal(name + " painted ").formatted(Formatting.YELLOW)
-                    .append(PaintKeys.displayName(key).copy().formatted(Formatting.GOLD))
-                    .append(Text.literal("!").formatted(Formatting.YELLOW)), false);
+            server.getPlayerList().broadcastSystemMessage(Component.literal(name + " painted ").withStyle(ChatFormatting.YELLOW)
+                    .append(PaintKeys.displayName(key).copy().withStyle(ChatFormatting.GOLD))
+                    .append(Component.literal("!").withStyle(ChatFormatting.YELLOW)), false);
         }
         openNext(player);
     }
 
-    public void onCancel(ServerPlayerEntity player, Identifier key) {
-        UUID id = player.getUuid();
+    public void onCancel(ServerPlayer player, Identifier key) {
+        UUID id = player.getUUID();
         if (!key.equals(active.get(id))) return;
         // Closing the painter = "later": drop everything queued for this player, and don't ask about
         // those again straight away. Only those things, and only for this player: anything else, or
@@ -233,14 +243,14 @@ public final class PaintServer {
 
     /** Called every second: anything new in your inventory that nobody has painted yet? */
     public void scanInventories() {
-        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             if (p.isSpectator()) continue;
             var inv = p.getInventory();
-            for (int i = 0; i < inv.size(); i++) {
-                ItemStack s = inv.getStack(i);
+            for (int i = 0; i < inv.getContainerSize(); i++) {
+                ItemStack s = inv.getItem(i);
                 if (s.isEmpty()) continue;
-                if (s.isOf(Items.WATER_BUCKET)) request(p, PaintKeys.of(Fluids.WATER.getDefaultState().getBlockState().getBlock()), true);
-                if (s.isOf(Items.LAVA_BUCKET)) request(p, PaintKeys.of(Fluids.LAVA.getDefaultState().getBlockState().getBlock()), true);
+                if (s.is(Items.WATER_BUCKET)) request(p, PaintKeys.of(Fluids.WATER.defaultFluidState().createLegacyBlock().getBlock()), true);
+                if (s.is(Items.LAVA_BUCKET)) request(p, PaintKeys.of(Fluids.LAVA.defaultFluidState().createLegacyBlock().getBlock()), true);
                 request(p, PaintKeys.of(s.getItem()), true);
             }
         }
@@ -248,36 +258,36 @@ public final class PaintServer {
 
     /** Called a few times a second: is anyone wearing armour whose worn look nobody has painted yet? */
     public void scanArmor() {
-        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             if (p.isSpectator()) continue;
-            for (net.minecraft.entity.EquipmentSlot slot : net.minecraft.entity.EquipmentSlot.values()) {
-                if (slot.getType() != net.minecraft.entity.EquipmentSlot.Type.HUMANOID_ARMOR) continue;
-                request(p, PaintKeys.armorOf(p.getEquippedStack(slot)), true);
+            for (EquipmentSlot slot : EquipmentSlot.VALUES) {
+                if (slot.getType() != EquipmentSlot.Type.HUMANOID_ARMOR) continue;
+                request(p, PaintKeys.armorOf(p.getItemBySlot(slot)), true);
             }
         }
     }
 
     /** Called a few times a second: is anyone touching a liquid nobody has painted yet? */
     public void scanLiquids() {
-        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             if (p.isSpectator()) continue;
             Set<Identifier> touching = new HashSet<>();
-            var box = p.getBoundingBox().expand(0.05);
-            var world = p.getServerWorld();
-            for (net.minecraft.util.math.BlockPos pos : net.minecraft.util.math.BlockPos.iterate(
+            var box = p.getBoundingBox().inflate(0.05);
+            var level = p.level();
+            for (BlockPos pos : BlockPos.betweenClosed(
                     (int) Math.floor(box.minX), (int) Math.floor(box.minY), (int) Math.floor(box.minZ),
                     (int) Math.floor(box.maxX), (int) Math.floor(box.maxY), (int) Math.floor(box.maxZ))) {
-                var fluid = world.getFluidState(pos);
+                var fluid = level.getFluidState(pos);
                 if (fluid.isEmpty()) continue;
                 // only if the liquid actually reaches the player (not just the empty top of a shallow block)
-                double top = pos.getY() + fluid.getHeight(world, pos);
+                double top = pos.getY() + fluid.getHeight(level, pos);
                 if (top < box.minY) continue;
-                Identifier key = PaintKeys.of(fluid.getBlockState().getBlock());
+                Identifier key = PaintKeys.of(fluid.createLegacyBlock().getBlock());
                 touching.add(key);
                 request(p, key, true, true);
             }
             // got out of a liquid you skipped? next time you touch it, it asks again
-            Set<Identifier> skipped = skippedLiquids.get(p.getUuid());
+            Set<Identifier> skipped = skippedLiquids.get(p.getUUID());
             if (skipped != null) skipped.retainAll(touching);
         }
     }

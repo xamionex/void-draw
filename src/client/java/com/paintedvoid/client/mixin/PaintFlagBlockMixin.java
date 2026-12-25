@@ -1,7 +1,7 @@
 package com.paintedvoid.client.mixin;
 
 import com.paintedvoid.client.PaintFlag;
-import net.minecraft.block.Block;
+import net.minecraft.world.level.block.Block;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 

@@ -1,18 +1,15 @@
 package com.paintedvoid.client.mixin;
 
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.SpriteContents;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.renderer.texture.SpriteContents;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(SpriteContents.class)
 public interface SpriteContentsAccessor {
-    @Accessor("image")
+    @Accessor("originalImage")
     NativeImage paintedvoid$getImage();
 
-    @Accessor("mipmapLevelsImages")
-    NativeImage[] paintedvoid$getMipmaps();
-
-    @Accessor("mipmapLevelsImages")
+    @Accessor("byMipLevel")
     void paintedvoid$setMipmaps(NativeImage[] images);
 }

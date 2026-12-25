@@ -2,49 +2,49 @@ package com.paintedvoid.net;
 
 import com.paintedvoid.PaintKeys;
 import com.paintedvoid.PaintedVoid;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
 
 public final class Payloads {
     private Payloads() {}
 
-    private static <T extends CustomPayload> CustomPayload.Id<T> id(String name) {
-        return new CustomPayload.Id<>(Identifier.of(PaintedVoid.MOD_ID, name));
+    private static <T extends CustomPacketPayload> CustomPacketPayload.Type<T> id(String name) {
+        return new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(PaintedVoid.MOD_ID, name));
     }
 
     /** Server -> client: open the painter for this key. */
-    public record OpenPainter(Identifier key) implements CustomPayload {
-        public static final Id<OpenPainter> ID = id("open_painter");
-        public static final PacketCodec<RegistryByteBuf, OpenPainter> CODEC = PacketCodec.of(
+    public record OpenPainter(Identifier key) implements CustomPacketPayload {
+        public static final Type<OpenPainter> ID = id("open_painter");
+        public static final StreamCodec<RegistryFriendlyByteBuf, OpenPainter> CODEC = StreamCodec.ofMember(
                 (p, buf) -> buf.writeIdentifier(p.key), buf -> new OpenPainter(buf.readIdentifier()));
-        @Override public Id<? extends CustomPayload> getId() { return ID; }
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 
     /** Server -> client: a finished painting (sent on join and whenever someone paints). */
-    public record SyncPaint(Identifier key, int[] pixels, String painter) implements CustomPayload {
-        public static final Id<SyncPaint> ID = id("sync_paint");
-        public static final PacketCodec<RegistryByteBuf, SyncPaint> CODEC = PacketCodec.of(
-                (p, buf) -> { buf.writeIdentifier(p.key); buf.writeIntArray(p.pixels); buf.writeString(p.painter); },
-                buf -> new SyncPaint(buf.readIdentifier(), buf.readIntArray(PaintKeys.MAX_PIXELS), buf.readString(64)));
-        @Override public Id<? extends CustomPayload> getId() { return ID; }
+    public record SyncPaint(Identifier key, int[] pixels, String painter) implements CustomPacketPayload {
+        public static final Type<SyncPaint> ID = id("sync_paint");
+        public static final StreamCodec<RegistryFriendlyByteBuf, SyncPaint> CODEC = StreamCodec.ofMember(
+                (p, buf) -> { buf.writeIdentifier(p.key); buf.writeVarIntArray(p.pixels); buf.writeUtf(p.painter); },
+                buf -> new SyncPaint(buf.readIdentifier(), buf.readVarIntArray(PaintKeys.MAX_PIXELS), buf.readUtf(64)));
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 
     /** Client -> server: here is my painting. */
-    public record SubmitPaint(Identifier key, int[] pixels) implements CustomPayload {
-        public static final Id<SubmitPaint> ID = id("submit_paint");
-        public static final PacketCodec<RegistryByteBuf, SubmitPaint> CODEC = PacketCodec.of(
-                (p, buf) -> { buf.writeIdentifier(p.key); buf.writeIntArray(p.pixels); },
-                buf -> new SubmitPaint(buf.readIdentifier(), buf.readIntArray(PaintKeys.MAX_PIXELS)));
-        @Override public Id<? extends CustomPayload> getId() { return ID; }
+    public record SubmitPaint(Identifier key, int[] pixels) implements CustomPacketPayload {
+        public static final Type<SubmitPaint> ID = id("submit_paint");
+        public static final StreamCodec<RegistryFriendlyByteBuf, SubmitPaint> CODEC = StreamCodec.ofMember(
+                (p, buf) -> { buf.writeIdentifier(p.key); buf.writeVarIntArray(p.pixels); },
+                buf -> new SubmitPaint(buf.readIdentifier(), buf.readVarIntArray(PaintKeys.MAX_PIXELS)));
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 
     /** Client -> server: I closed the painter without finishing. */
-    public record CancelPaint(Identifier key) implements CustomPayload {
-        public static final Id<CancelPaint> ID = id("cancel_paint");
-        public static final PacketCodec<RegistryByteBuf, CancelPaint> CODEC = PacketCodec.of(
+    public record CancelPaint(Identifier key) implements CustomPacketPayload {
+        public static final Type<CancelPaint> ID = id("cancel_paint");
+        public static final StreamCodec<RegistryFriendlyByteBuf, CancelPaint> CODEC = StreamCodec.ofMember(
                 (p, buf) -> buf.writeIdentifier(p.key), buf -> new CancelPaint(buf.readIdentifier()));
-        @Override public Id<? extends CustomPayload> getId() { return ID; }
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 }

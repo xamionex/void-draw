@@ -1,13 +1,17 @@
 package com.paintedvoid.client;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import com.paintedvoid.PaintKeys;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.util.Identifier;
+import com.paintedvoid.PaintedVoid;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
+import net.minecraft.resources.Identifier;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 /**
  * Textures for things painted in 3D (worn armour, shields). The painting already is the texture, laid
@@ -17,34 +21,50 @@ import java.util.Map;
 public final class ShapeTextures {
     private ShapeTextures() {}
 
-    private static final Map<String, Identifier> TEXTURES = new HashMap<>();
+    private static final int W = 64;
+    private static final Map<Identifier, TextureResources> TEXTURES = new HashMap<>();
 
     /** Worn-armour texture for this key, or null if it isn't painted. */
     public static Identifier armor(Identifier key, boolean leggings) {
-        return region(key, leggings ? 32 : 0, 32);
+        return leggings ? texture(key, "leggings", px -> region(px, 32, 32)) : texture(key, "outer", px -> region(px, 0, 32));
+    }
+
+    /** Same for babies, whose armour has a texture layout of its own. */
+    public static Identifier babyArmor(Identifier key) {
+        return texture(key, "baby", BabyArmor::texture);
     }
 
     /** The whole 64x64 painting as a texture, or null if it isn't painted. */
     public static Identifier full(Identifier key) {
-        return region(key, 0, 64);
+        return texture(key, "full", px -> px);
     }
 
-    private static synchronized Identifier region(Identifier key, int v0, int h) {
+    private static int[] region(int[] px, int v0, int h) {
+        return Arrays.copyOfRange(px, v0 * W, (v0 + h) * W);
+    }
+
+    private static synchronized Identifier texture(Identifier key, String part, UnaryOperator<int[]> pixels) {
         int[] px = ClientPaints.get(key);
         if (px == null || px.length != PaintKeys.MAX_PIXELS) return null;
-        return TEXTURES.computeIfAbsent(key + "#" + v0 + "x" + h, k -> {
-            NativeImage img = new NativeImage(64, h, true);
-            for (int y = 0; y < h; y++)
-                for (int x = 0; x < 64; x++) img.setColorArgb(x, y, px[(v0 + y) * 64 + x]);
-            Identifier id = Identifier.of("paintedvoid", "shape/" + key.getNamespace() + "/" + key.getPath() + "_" + v0);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(id, new NativeImageBackedTexture(id::toString, img));
-            return id;
+        Identifier id = Identifier.fromNamespaceAndPath(PaintedVoid.MOD_ID, "shape/" + key.getNamespace() + "/" + key.getPath() + "_" + part);
+        TEXTURES.computeIfAbsent(id, k -> {
+            int[] out = pixels.apply(px);
+            try (NativeImage img = new NativeImage(W, out.length / W, false)) {
+                for (int i = 0; i < out.length; i++) img.setPixel(i % W, i / W, out[i]);
+                TextureResources texture = TextureResources.from2dImage(id::toString, img);
+                Minecraft.getInstance().getTextureManager().registerProvider(id, new ExternalTextureProvider(texture));
+                return texture;
+            }
         });
+        return id;
     }
 
     public static synchronized void clear() {
-        var tm = MinecraftClient.getInstance().getTextureManager();
-        for (Identifier id : TEXTURES.values()) tm.destroyTexture(id);
+        var tm = Minecraft.getInstance().getTextureManager();
+        TEXTURES.forEach((id, texture) -> {
+            tm.release(id);
+            texture.close();
+        });
         TEXTURES.clear();
     }
 }

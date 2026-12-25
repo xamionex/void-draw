@@ -1,12 +1,15 @@
 package com.paintedvoid.client;
 
 import com.paintedvoid.PaintKeys;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteAtlasTexture;
-import net.minecraft.item.Item;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.client.resources.model.geometry.ItemQuads;
+import net.minecraft.client.resources.model.sprite.Material;
+import net.minecraft.core.Direction;
+import net.minecraft.data.AtlasIds;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Item;
 
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -14,7 +17,7 @@ import java.util.Map;
 
 public final class PaintedItems {
     // Item models are rendered on the render thread only, so a plain map + sync is plenty.
-    private static final Map<List<BakedQuad>, Map<Item, List<BakedQuad>>> CACHE = new IdentityHashMap<>();
+    private static final Map<ItemQuads, Map<Item, ItemQuads>> CACHE = new IdentityHashMap<>();
 
     private PaintedItems() {}
 
@@ -22,24 +25,22 @@ public final class PaintedItems {
         CACHE.clear();
     }
 
-    public static Sprite sprite(Identifier key) {
-        Sprite s = MinecraftClient.getInstance().getSpriteAtlas(SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE).apply(PaintKeys.spriteId(key));
-        return s.getContents().getId().equals(PaintKeys.spriteId(key)) ? s : null;
-    }
-
-    /** @return quads to draw for this item, or null to draw nothing */
-    public static synchronized List<BakedQuad> quadsFor(Item item, List<BakedQuad> original) {
-        if (!PaintFlag.painted(item)) return null;
+    /** @return quads to draw for this item, which are none if it isn't painted */
+    public static synchronized ItemQuads quadsFor(Item item, ItemQuads original) {
+        if (!PaintFlag.painted(item)) return ItemQuads.EMPTY;
         return CACHE.computeIfAbsent(original, k -> new IdentityHashMap<>()).computeIfAbsent(item, i -> {
             Identifier key = PaintKeys.of(i);
-            Sprite s = key == null ? null : sprite(key);
-            if (s == null) return original;
-            int[] px = ClientPaints.get(key);
-            if (px != null && PaintKeys.faces(key) == 1) {
-                List<BakedQuad> thick = ItemThickness.build(original, s, px);
-                if (thick != null) return thick;
-            }
-            return Retexture.quads(original, s, PaintKeys.faces(key), q -> q.face().ordinal());
+            if (key == null || !PaintSheet.contains(key)) return original;
+            TextureAtlas atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
+            return ItemQuads.split(paint(key, original.all(), PaintSheet.faces(key, atlas::getSprite)));
         });
+    }
+
+    private static List<BakedQuad> paint(Identifier key, List<BakedQuad> original, Material.Baked[] faces) {
+        if (PaintKeys.isBedKey(key)) return BedShape.quads(original, BedShape.pieceOf(original), Direction.NORTH, faces);
+        if (faces.length > 1) return Retexture.quads(original, q -> faces[q.direction().ordinal()]);
+        int[] px = ClientPaints.get(key);
+        List<BakedQuad> thick = px == null ? null : ItemThickness.build(original, faces[0], px);
+        return thick != null ? thick : Retexture.quads(original, q -> faces[0]);
     }
 }

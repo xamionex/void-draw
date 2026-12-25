@@ -1,7 +1,19 @@
 package com.paintedvoid.client;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import com.paintedvoid.PaintKeys;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
+import net.minecraft.client.model.geom.builders.CubeListBuilder;
+import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.model.geom.builders.MeshDefinition;
+import net.minecraft.client.model.geom.builders.PartDefinition;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -90,29 +102,43 @@ public final class ShapeModel {
 
     public static final int BED_HEAD = 0, BED_FOOT = 1;
 
-    /** A bed lying as placed: both halves, built from the game's own bed model so every side lines up. */
-    private static ShapeModel bed() {
+    /**
+     * A bed lying as placed: both halves, with the boxes and the texture layout that the game used before beds became
+     * normal block models. Their size is still the same, so every side lines up (see BedShape).
+     */
+    static ShapeModel bed() {
         ShapeModel m = new ShapeModel(64, 64, "Head", "Foot");
-        m.addModel(BED_HEAD, net.minecraft.client.render.block.entity.BedBlockEntityRenderer.getHeadTexturedModelData().createModel(), false);
-        m.addModel(BED_FOOT, net.minecraft.client.render.block.entity.BedBlockEntityRenderer.getFootTexturedModelData().createModel(), true);
+        m.addModel(BED_HEAD, bedHalf(0, 6, 18, 0, Mth.HALF_PI, Mth.PI), false);
+        m.addModel(BED_FOOT, bedHalf(22, 0, 12, -16, 0, 3 * Mth.HALF_PI), true);
         return m;
     }
 
-    /** Adds every side of a vanilla bed half, placed the way BedBlockEntityRenderer places it. */
-    private void addModel(int piece, net.minecraft.client.model.ModelPart part, boolean foot) {
-        var ms = new net.minecraft.client.util.math.MatrixStack();
+    private static ModelPart bedHalf(int mainV, int leftV, int rightV, int legZ, float leftTurn, float rightTurn) {
+        MeshDefinition mesh = new MeshDefinition();
+        PartDefinition root = mesh.getRoot();
+        root.addOrReplaceChild("main", CubeListBuilder.create().texOffs(0, mainV).addBox(0, 0, 0, 16, 16, 6), PartPose.ZERO);
+        root.addOrReplaceChild("left_leg", CubeListBuilder.create().texOffs(50, leftV).addBox(0, 6, legZ, 3, 3, 3),
+                PartPose.rotation(Mth.HALF_PI, 0, leftTurn));
+        root.addOrReplaceChild("right_leg", CubeListBuilder.create().texOffs(50, rightV).addBox(-16, 6, legZ, 3, 3, 3),
+                PartPose.rotation(Mth.HALF_PI, 0, rightTurn));
+        return LayerDefinition.create(mesh, 64, 64).bakeRoot();
+    }
+
+    /** Adds every side of a bed half, placed the way the game used to place it. */
+    private void addModel(int piece, ModelPart part, boolean foot) {
+        var ms = new PoseStack();
         ms.translate(0f, 0.5625f, foot ? -1f : 0f);
-        ms.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_X.rotationDegrees(90f));
+        ms.rotateDegrees(Axis.XP, 90f);
         ms.translate(0.5f, 0.5f, 0.5f);
-        ms.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Z.rotationDegrees(180f + net.minecraft.util.math.Direction.SOUTH.getPositiveHorizontalDegrees()));
+        ms.rotateDegrees(Axis.ZP, 180f + Direction.SOUTH.toYRot());
         ms.translate(-0.5f, -0.5f, -0.5f);
-        part.forEachCuboid(ms, (entry, path, index, cuboid) -> {
-            var mat = entry.getPositionMatrix();
-            float[] mid = toPx(mat, (cuboid.minX + cuboid.maxX) / 2, (cuboid.minY + cuboid.maxY) / 2, (cuboid.minZ + cuboid.maxZ) / 2);
-            for (var quad : cuboid.sides) {
+        part.visit(ms, (pose, path, index, cube) -> {
+            var mat = pose.pose();
+            float[] mid = toPx(mat, (cube.minX + cube.maxX) / 2, (cube.minY + cube.maxY) / 2, (cube.minZ + cube.maxZ) / 2);
+            for (var quad : cube.polygons) {
                 var vs = quad.vertices();
                 float[][] pts = new float[4][];
-                for (int i = 0; i < 4; i++) pts[i] = toPx(mat, vs[i].pos().x(), vs[i].pos().y(), vs[i].pos().z());
+                for (int i = 0; i < 4; i++) pts[i] = toPx(mat, vs[i].x(), vs[i].y(), vs[i].z());
                 float u1 = vs[1].u() * texW, v1 = vs[1].v() * texH, u2 = vs[0].u() * texW, v2 = vs[2].v() * texH;
                 if (Math.abs(u2 - u1) < 0.01f || Math.abs(v2 - v1) < 0.01f) continue;
                 // shade like the game does: tops brightest, bottoms darkest
@@ -124,8 +150,8 @@ public final class ShapeModel {
     }
 
     /** Model point (pixels) through the part's transform -> display space in pixels. */
-    private static float[] toPx(org.joml.Matrix4f mat, float x, float y, float z) {
-        var v = mat.transformPosition(x / 16f, y / 16f, z / 16f, new org.joml.Vector3f());
+    private static float[] toPx(Matrix4f mat, float x, float y, float z) {
+        var v = mat.transformPosition(x / 16f, y / 16f, z / 16f, new Vector3f());
         return new float[]{v.x * 16f, v.y * 16f, v.z * 16f};
     }
 
@@ -137,7 +163,7 @@ public final class ShapeModel {
         return l == 0 ? new float[3] : new float[]{nx / l, ny / l, nz / l};
     }
 
-    /** Same corners and texture layout as Minecraft's ModelPart.Cuboid. */
+    /** Same corners and texture layout as Minecraft's ModelPart.Cube. */
     private void box(int piece, int u, int v, float x, float y, float z, float w, float h, float d,
                      float dil, float px, float py, float pz, boolean mirror) {
         float x1 = x - dil + px, y1 = y - dil + py, z1 = z - dil + pz;

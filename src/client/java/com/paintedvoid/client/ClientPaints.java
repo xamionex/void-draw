@@ -1,16 +1,14 @@
 package com.paintedvoid.client;
 
 import com.paintedvoid.PaintKeys;
-import com.paintedvoid.client.mixin.SpriteContentsAccessor;
-import net.minecraft.block.Block;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteAtlasTexture;
-import net.minecraft.client.texture.MipmapHelper;
-import net.minecraft.item.Item;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.data.AtlasIds;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,15 +19,14 @@ public final class ClientPaints {
     private static final Map<Identifier, String> PAINTERS = new ConcurrentHashMap<>();
     private static Map<Identifier, List<Object>> owners; // key -> blocks/items using it
     private static volatile boolean chunksDirty;
-    public static volatile int atlasMipLevel = 4;
 
     private ClientPaints() {}
 
     private static Map<Identifier, List<Object>> owners() {
         if (owners == null) {
             Map<Identifier, List<Object>> m = new HashMap<>();
-            for (Block b : Registries.BLOCK) m.computeIfAbsent(PaintKeys.of(b), k -> new ArrayList<>()).add(b);
-            for (Item i : Registries.ITEM) {
+            for (Block b : BuiltInRegistries.BLOCK) m.computeIfAbsent(PaintKeys.of(b), k -> new ArrayList<>()).add(b);
+            for (Item i : BuiltInRegistries.ITEM) {
                 Identifier k = PaintKeys.of(i);
                 if (k != null) m.computeIfAbsent(k, x -> new ArrayList<>()).add(i);
             }
@@ -47,81 +44,66 @@ public final class ClientPaints {
         if (pixels.length != PaintKeys.pixels(key)) return;
         PAINTS.put(key, pixels);
         if (!painter.isEmpty()) PAINTERS.put(key, painter);
-        upload(key, pixels);
+        upload(key, pixels, 0);
         for (Object o : owners().getOrDefault(key, List.of())) ((PaintFlag) o).paintedvoid$setPainted(true);
         chunksDirty = true;
     }
 
-    /** Leaving a world: forget everything, the void returns. */
+    /** Joining a world: forget everything from the one before, the void returns. */
     public static void clear() {
         ShapeTextures.clear();
+        PaintedItems.clearCache();
         PAINTS.clear();
         PAINTERS.clear();
-        for (Block b : Registries.BLOCK) ((PaintFlag) b).paintedvoid$setPainted(false);
-        for (Item i : Registries.ITEM) ((PaintFlag) i).paintedvoid$setPainted(false);
-        chunksDirty = true;
+        for (Block b : BuiltInRegistries.BLOCK) ((PaintFlag) b).paintedvoid$setPainted(false);
+        for (Item i : BuiltInRegistries.ITEM) ((PaintFlag) i).paintedvoid$setPainted(false);
     }
 
     private static int ticks;
 
-    public static void tick(MinecraftClient client) {
+    public static void tick(Minecraft client) {
         ticks++;
         animateLiquids(client);
-        if (chunksDirty && client.worldRenderer != null) {
+        if (chunksDirty) {
             chunksDirty = false;
-            if (client.world != null) client.worldRenderer.reload();
+            if (client.level != null) updateChunks(client);
         }
+    }
+
+    /** Updates all chunks where they are. Reloading them instead would make the whole world fade in again after every painting. */
+    private static void updateChunks(Minecraft client) {
+        SectionPos center = SectionPos.of(client.gameRenderer.mainCamera().position());
+        int distance = client.options.getEffectiveRenderDistance();
+        client.levelExtractor.setSectionRangeDirty(
+                center.x() - distance, client.level.getMinSectionY(), center.z() - distance,
+                center.x() + distance, client.level.getMaxSectionY(), center.z() + distance);
     }
 
     /** Ticks per pixel of movement: water drifts gently, lava oozes slower. */
     private static final int WATER_SPEED = 5, LAVA_SPEED = 12;
 
     /** Painted water and lava slowly slide along, a pixel at a time, looping every 16 pixels. */
-    private static void animateLiquids(MinecraftClient client) {
-        if (client.world == null || client.isPaused()) return;
-        for (Identifier key : PAINTS.keySet()) {
-            if (!PaintKeys.isLiquid(key)) continue;
+    private static void animateLiquids(Minecraft client) {
+        if (client.level == null || client.isPaused()) return;
+        PAINTS.forEach((key, pixels) -> {
+            if (!PaintKeys.isLiquid(key)) return;
             int speed = key.getPath().contains("lava") ? LAVA_SPEED : WATER_SPEED;
-            if (ticks % speed != 0) continue;
-            int shift = (ticks / speed) % PaintKeys.imageHeight(key);
-            upload(key, shift);
-        }
+            if (ticks % speed == 0) upload(key, pixels, ticks / speed);
+        });
     }
 
-    /** Fill a freshly created atlas image for this key (used when the atlas is (re)built). */
-    public static void fillImage(Identifier key, NativeImage img) {
-        fillImage(key, img, 0);
+    /** Called when the atlas was (re)built, which starts out without any paintings. */
+    public static void onAtlasUploaded(TextureAtlas atlas) {
+        PaintedItems.clearCache();
+        PaintSheet.releaseImages(atlas);
+        PAINTS.forEach((key, pixels) -> {
+            if (PaintSheet.contains(key)) PaintSheet.upload(atlas, key, pixels, 0);
+        });
     }
 
-    /** Same, with the picture moved down by {@code shift} pixels (wrapping round), for liquids. */
-    private static void fillImage(Identifier key, NativeImage img, int shift) {
-        int[] px = PAINTS.get(key);
-        int w = PaintKeys.imageWidth(key), h = PaintKeys.imageHeight(key);
-        int[] image = px == null ? null : PaintKeys.toImage(key, px);
-        for (int y = 0; y < h; y++) {
-            int sy = Math.floorMod(y - shift, h);
-            for (int x = 0; x < w; x++)
-                img.setColorArgb(x, y, image == null ? 0 : image[sy * w + x]);
-        }
-    }
-
-    /** Write new pixels straight into the block atlas on the GPU. */
-    private static void upload(Identifier key, int[] pixels) {
-        upload(key, 0);
-    }
-
-    private static void upload(Identifier key, int shift) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        SpriteAtlasTexture atlas = (SpriteAtlasTexture) mc.getTextureManager().getTexture(SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE);
-        Sprite sprite = atlas.getSprite(PaintKeys.spriteId(key));
-        if (sprite == null || !sprite.getContents().getId().equals(PaintKeys.spriteId(key))) return;
-        SpriteContentsAccessor acc = (SpriteContentsAccessor) sprite.getContents();
-        NativeImage base = acc.paintedvoid$getImage();
-        fillImage(key, base, shift);
-        NativeImage[] old = acc.paintedvoid$getMipmaps();
-        NativeImage[] levels = MipmapHelper.getMipmapLevelsImages(new NativeImage[]{base}, atlasMipLevel);
-        for (int i = 1; i < old.length; i++) if (old[i] != base) old[i].close();
-        acc.paintedvoid$setMipmaps(levels);
-        sprite.upload(atlas.getGlTexture());
+    /** Armour and shields have textures of their own (see ShapeTextures), and things from mods that are gone have none at all. */
+    private static void upload(Identifier key, int[] pixels, int shift) {
+        if (!PaintSheet.contains(key)) return;
+        PaintSheet.upload(Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS), key, pixels, shift);
     }
 }
