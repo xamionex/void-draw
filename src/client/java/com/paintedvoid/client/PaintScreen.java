@@ -356,9 +356,14 @@ public class PaintScreen extends Screen {
         return (a << 24) | (color & 0xFFFFFF);
     }
 
+    /** Takes over the colour of a pixel, and for liquids also its opacity. */
+    private void pickColor(int pixel) {
+        if ((pixel >>> 24) == 0) return;
+        if (liquid) opacity = (pixel >>> 24) / 255f;
+        setColor(pixel);
+    }
+
     private void setColor(int argb) {
-        if ((argb >>> 24) == 0) return;
-        if (liquid) opacity = (argb >>> 24) / 255f;
         color = 0xFF000000 | argb;
         float[] hsb = Color.RGBtoHSB((color >> 16) & 255, (color >> 8) & 255, color & 255, null);
         if (hsb[1] > 0.001f && hsb[2] > 0.001f) hue = hsb[0];
@@ -450,12 +455,12 @@ public class PaintScreen extends Screen {
 
     private void applyTool(int x, int y, boolean start, boolean rightClick) {
         int here = pixels[off() + y * N + x];
-        if (rightClick) { setColor(here); return; } // right click = pick colour
+        if (rightClick) { pickColor(here); return; } // right click = pick colour
         switch (tool) {
             case BRUSH -> { if (start) { pushUndo(); remember(color); } plot(x, y, brushColor()); }
             case ERASER -> { if (start) pushUndo(); plot(x, y, 0); }
             case FILL -> { if (start) { pushUndo(); remember(color); fill(x, y, brushColor()); } }
-            case PICKER -> { if (start) { setColor(here); tool = Tool.BRUSH; refreshButtons(); } }
+            case PICKER -> { if (start) { pickColor(here); tool = Tool.BRUSH; refreshButtons(); } }
         }
     }
 
@@ -678,12 +683,12 @@ public class PaintScreen extends Screen {
     private void applyShapeTool(int[] hit, boolean start, boolean rightClick) {
         ShapeModel.Face f = shape.faces.get(hit[2]);
         int here = pixels[hit[1] * shape.texW + hit[0]];
-        if (rightClick) { setColor(here); return; }
+        if (rightClick) { pickColor(here); return; }
         switch (tool) {
             case BRUSH -> { if (start) { pushUndo(); remember(color); } plotShape(hit[0], hit[1], f, brushColor()); }
             case ERASER -> { if (start) pushUndo(); plotShape(hit[0], hit[1], f, 0); }
             case FILL -> { if (start) { pushUndo(); remember(color); fillShape(hit[0], hit[1], f, brushColor()); } }
-            case PICKER -> { if (start) { setColor(here); tool = Tool.BRUSH; refreshButtons(); } }
+            case PICKER -> { if (start) { pickColor(here); tool = Tool.BRUSH; refreshButtons(); } }
         }
     }
 
