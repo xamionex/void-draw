@@ -200,7 +200,9 @@ public class PaintScreen extends Screen {
         int doneY = height - 48;
         prevSize = Math.max(50, Math.min(100, doneY - 40 - prevY));
 
-        int bx = left, by = canvasY, bw = 70, bh = 18;
+        // In low windows the buttons start above the canvas, or "All faces" would be cut off
+        int columnH = block ? 210 : 184;
+        int bx = left, by = Math.clamp(height - columnH - 12, 28, canvasY), bw = 70, bh = 18;
         String[] names = {"Brush [B]", "Eraser [E]", "Fill [F]", "Picker [I]"};
         for (int i = 0; i < 4; i++) {
             Tool t = Tool.values()[i];
