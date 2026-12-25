@@ -34,6 +34,7 @@ public final class PaintServer {
     private final Path dir;
     private final Map<Identifier, int[]> paints = new LinkedHashMap<>();
     private final Map<Identifier, String> painters = new HashMap<>();
+    /** Who has the painter open for something right now. What's only queued isn't reserved, so anyone else can paint it. */
     private final Map<Identifier, UUID> reservedBy = new HashMap<>();
     private final Map<UUID, Deque<Identifier>> queues = new HashMap<>();
     private final Map<UUID, Identifier> active = new HashMap<>();
@@ -180,8 +181,8 @@ public final class PaintServer {
             }
             return;
         }
-        reservedBy.put(key, id);
-        queues.computeIfAbsent(id, k -> new ArrayDeque<>()).add(key);
+        Deque<Identifier> q = queues.computeIfAbsent(id, k -> new ArrayDeque<>());
+        if (!q.contains(key)) q.add(key);
         if (!active.containsKey(id)) openNext(player);
     }
 
@@ -190,7 +191,9 @@ public final class PaintServer {
         Deque<Identifier> q = queues.get(id);
         while (q != null && !q.isEmpty()) {
             Identifier next = q.poll();
-            if (isPainted(next)) { reservedBy.remove(next); continue; }
+            // someone else may have painted it while it was queued, or be painting it right now
+            if (isPainted(next) || reservedBy.containsKey(next)) continue;
+            reservedBy.put(next, id);
             active.put(id, next);
             ServerPlayNetworking.send(player, new Payloads.OpenPainter(next));
             return;
