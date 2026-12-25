@@ -19,6 +19,8 @@
     "SpriteContentsAccessor",
     "TerrainRenderPipelineVariantMixin",
     "TextureAtlasMixin",
+    "bbe.BBEBlockRendererMixin",
+    "bbe.BBEEmitterMixin",
     "sodium.ChunkBuilderMeshingTaskMixin",
     "sodium.RenderSectionManagerMixin",
     "sodium.SodiumTerrainPipelinesMixin"
