@@ -141,7 +141,13 @@ public final class PaintServer {
 
     // ---------------------------------------------------------------- flow
 
+    /** Players without the mod (and the fake players of other mods) can't paint, so nobody should have to wait for them. */
+    private static boolean hasMod(ServerPlayer player) {
+        return ServerPlayNetworking.canSend(player, Payloads.OpenPainter.ID);
+    }
+
     public void onJoin(ServerPlayer player) {
+        if (!hasMod(player)) return;
         for (var e : paints.entrySet()) {
             ServerPlayNetworking.send(player, new Payloads.SyncPaint(e.getKey(), e.getValue(),
                     painters.getOrDefault(e.getKey(), "")));
@@ -163,7 +169,7 @@ public final class PaintServer {
     }
 
     private void request(ServerPlayer player, Identifier key, boolean fromPickup, boolean fromTouch) {
-        if (key == null || isPainted(key) || !isValid(key)) return;
+        if (key == null || isPainted(key) || !isValid(key) || !hasMod(player)) return;
         UUID id = player.getUUID();
         if (fromTouch) {
             if (skippedLiquids.getOrDefault(id, Set.of()).contains(key)) return;
@@ -214,7 +220,7 @@ public final class PaintServer {
             save(key, copy, name);
             Payloads.SyncPaint msg = new Payloads.SyncPaint(key, copy, name);
             for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-                ServerPlayNetworking.send(p, msg);
+                if (hasMod(p)) ServerPlayNetworking.send(p, msg);
             }
             server.getPlayerList().broadcastSystemMessage(Component.literal(name + " painted ").withStyle(ChatFormatting.YELLOW)
                     .append(PaintKeys.displayName(key).copy().withStyle(ChatFormatting.GOLD))
