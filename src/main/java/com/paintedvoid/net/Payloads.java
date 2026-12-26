@@ -40,6 +40,14 @@ public final class Payloads {
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 
+    /** Client -> server: open the painter again for this key, to change its painting. */
+    public record Repaint(Identifier key) implements CustomPacketPayload {
+        public static final Type<Repaint> ID = id("repaint");
+        public static final StreamCodec<RegistryFriendlyByteBuf, Repaint> CODEC = StreamCodec.ofMember(
+                (p, buf) -> buf.writeIdentifier(p.key), buf -> new Repaint(buf.readIdentifier()));
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
     /** Client -> server: I closed the painter without finishing. */
     public record CancelPaint(Identifier key) implements CustomPacketPayload {
         public static final Type<CancelPaint> ID = id("cancel_paint");

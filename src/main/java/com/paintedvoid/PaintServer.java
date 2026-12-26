@@ -179,17 +179,39 @@ public final class PaintServer {
         }
         UUID owner = reservedBy.get(key);
         if (owner != null) {
-            if (!owner.equals(id) && !fromPickup) {
-                ServerPlayer other = server.getPlayerList().getPlayer(owner);
-                String who = other != null ? other.getName().getString() : "someone";
-                player.sendOverlayMessage(Component.literal(who + " is painting ").append(PaintKeys.displayName(key))
-                        .append(" right now!").withStyle(ChatFormatting.GRAY));
-            }
+            if (!owner.equals(id) && !fromPickup) tellBusy(player, key, owner);
             return;
         }
         Deque<Identifier> q = queues.computeIfAbsent(id, k -> new ArrayDeque<>());
         if (!q.contains(key)) q.add(key);
         if (!active.containsKey(id)) openNext(player);
+    }
+
+    private void tellBusy(ServerPlayer player, Identifier key, UUID owner) {
+        ServerPlayer other = server.getPlayerList().getPlayer(owner);
+        String who = other != null ? other.getName().getString() : "someone";
+        player.sendOverlayMessage(Component.literal(who + " is painting ").append(PaintKeys.displayName(key))
+                .append(" right now!").withStyle(ChatFormatting.GRAY));
+    }
+
+    /** The re-paint key: open the painter for something already painted, or ask to paint it if nobody has yet. */
+    public void onRepaint(ServerPlayer player, Identifier key) {
+        if (key == null || !isValid(key) || !hasMod(player)) return;
+        if (!isPainted(key)) {
+            request(player, key, false);
+            return;
+        }
+        UUID id = player.getUUID();
+        UUID owner = reservedBy.get(key);
+        if (owner != null && !owner.equals(id)) {
+            tellBusy(player, key, owner);
+            return;
+        }
+        // only one painter open at a time
+        if (active.containsKey(id) && !key.equals(active.get(id))) return;
+        reservedBy.put(key, id);
+        active.put(id, key);
+        ServerPlayNetworking.send(player, new Payloads.OpenPainter(key));
     }
 
     private void openNext(ServerPlayer player) {
@@ -212,7 +234,7 @@ public final class PaintServer {
         if (!key.equals(active.get(id))) return; // not yours to paint
         active.remove(id);
         reservedBy.remove(key);
-        if (px.length == PaintKeys.pixels(key) && !isPainted(key)) {
+        if (px.length == PaintKeys.pixels(key)) {
             int[] copy = px.clone();
             String name = player.getName().getString();
             paints.put(key, copy);

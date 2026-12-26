@@ -97,7 +97,9 @@ public class PaintScreen extends Screen {
         this.faces = PaintKeys.faces(key);
         this.shape = ShapeModel.of(key);
         this.pixels = new int[PaintKeys.pixels(key)];
-        // starts fully see-through (int arrays are already 0 = transparent)
+        // re-painting something that's already painted: start from the painting it has now
+        int[] painted = ClientPaints.get(key);
+        if (painted != null && painted.length == pixels.length) System.arraycopy(painted, 0, pixels, 0, pixels.length);
         if (faces == 1) face = 0;
         this.liquid = PaintKeys.isLiquid(key);
         if (liquid) opacity = 0.6f;

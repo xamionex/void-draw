@@ -27,6 +27,7 @@ public class PaintedVoid implements ModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(Payloads.OpenPainter.ID, Payloads.OpenPainter.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Payloads.SyncPaint.ID, Payloads.SyncPaint.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.SubmitPaint.ID, Payloads.SubmitPaint.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(Payloads.Repaint.ID, Payloads.Repaint.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.CancelPaint.ID, Payloads.CancelPaint.CODEC);
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> paintServer = new PaintServer(server));
@@ -53,6 +54,9 @@ public class PaintedVoid implements ModInitializer {
 
         ServerPlayNetworking.registerGlobalReceiver(Payloads.SubmitPaint.ID, (payload, ctx) -> {
             if (paintServer != null) paintServer.onSubmit(ctx.player(), payload.key(), payload.pixels());
+        });
+        ServerPlayNetworking.registerGlobalReceiver(Payloads.Repaint.ID, (payload, ctx) -> {
+            if (paintServer != null) paintServer.onRepaint(ctx.player(), payload.key());
         });
         ServerPlayNetworking.registerGlobalReceiver(Payloads.CancelPaint.ID, (payload, ctx) -> {
             if (paintServer != null) paintServer.onCancel(ctx.player(), payload.key());
