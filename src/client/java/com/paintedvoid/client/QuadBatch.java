@@ -22,15 +22,25 @@ final class QuadBatch implements GuiElementRenderState {
     private final IntList colors = new IntArrayList();
     private final Matrix3x2f pose;
     private final ScreenRectangle bounds;
+    private final @Nullable ScreenRectangle scissor;
 
-    private QuadBatch(Matrix3x2f pose, ScreenRectangle bounds) {
+    private QuadBatch(Matrix3x2f pose, ScreenRectangle bounds, @Nullable ScreenRectangle scissor) {
         this.pose = pose;
         this.bounds = bounds;
+        this.scissor = scissor;
     }
 
     /** Shapes can be added until the frame is finished. They're all below whatever is drawn after this call. */
     static QuadBatch start(GuiGraphicsExtractor ctx) {
-        QuadBatch batch = new QuadBatch(new Matrix3x2f(ctx.pose()), new ScreenRectangle(0, 0, ctx.guiWidth(), ctx.guiHeight()));
+        return add(ctx, new QuadBatch(new Matrix3x2f(ctx.pose()), new ScreenRectangle(0, 0, ctx.guiWidth(), ctx.guiHeight()), null));
+    }
+
+    /** Cuts off everything outside of this area. */
+    static QuadBatch start(GuiGraphicsExtractor ctx, ScreenRectangle area) {
+        return add(ctx, new QuadBatch(new Matrix3x2f(ctx.pose()), area, area));
+    }
+
+    private static QuadBatch add(GuiGraphicsExtractor ctx, QuadBatch batch) {
         ctx.guiRenderState.addGuiElement(batch);
         return batch;
     }
@@ -86,6 +96,6 @@ final class QuadBatch implements GuiElementRenderState {
 
     @Override public GuiPipeline pipeline() { return GuiPipeline.DEFAULT; }
     @Override public TextureSetup textureSetup() { return TextureSetup.noTexture(); }
-    @Override public @Nullable ScreenRectangle scissorArea() { return null; }
+    @Override public @Nullable ScreenRectangle scissorArea() { return scissor; }
     @Override public ScreenRectangle bounds() { return bounds; }
 }

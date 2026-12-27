@@ -10,6 +10,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -103,8 +104,12 @@ public class PaintScreen extends Screen {
     private float opacity = 1f; // liquids only: how see-through the brush paints
     private float yaw = -35f, pitch = 28f;
 
+    private final HistoryPanel history = new HistoryPanel(e -> clipboard = new Clip(e.w(), e.h(), e.px()));
+    /** Is there room for the history next to the tools? In narrow windows it takes their place while it's open. */
+    private boolean roomy, historyOpen;
+
     // layout
-    private int cell, canvasX, canvasY, pickX, pickY, pickSize, hueY, palY, prevX, prevY, prevSize, tabY;
+    private int middle, cell, canvasX, canvasY, pickX, pickY, pickSize, hueY, palY, prevX, prevY, prevSize, tabY;
     private int dragging; // 0 none, 1 canvas, 2 sv, 3 hue, 4 preview, 5 opacity, 6 spin, 7 selection, 8 nothing until the button is released
     private int alphaY, extra;
     private double pressX, pressY;
@@ -225,9 +230,13 @@ public class PaintScreen extends Screen {
         tabY = 30;
         canvasY = block || shapeTabs ? 50 : 30;
         cell = Math.max(4, Math.min(14, Math.min((height - canvasY - 8) / N, (width - 316) / N)));
+        int besideHistory = (width - HistoryPanel.SPACE - 316) / N;
+        roomy = besideHistory >= Math.min(cell, 10);
+        if (roomy) cell = Math.min(cell, besideHistory);
         int canvasW = cell * N;
         int total = 70 + 8 + canvasW + 10 + 104 + 12 + 100;
-        int left = Math.max(2, (width - total) / 2);
+        int left = Math.max(roomy ? HistoryPanel.SPACE + 2 : 2, (width - total) / 2);
+        middle = roomy ? left + total / 2 : width / 2;
         canvasX = left + 78;
         viewX = canvasX;
         viewY = canvasY;
@@ -243,10 +252,12 @@ public class PaintScreen extends Screen {
         prevSize = Math.max(50, Math.min(100, doneY - 40 - prevY));
 
         // In low windows the buttons start above the canvas, or "All faces" would be cut off
-        int rows = (block ? 11 : 10) + (trace ? 1 : 0), gaps = block ? 12 : 6;
+        int rows = (block ? 11 : 10) + (trace ? 1 : 0) + (roomy ? 0 : 1), gaps = block ? 12 : 6;
         int bh = Math.min(18, (height - 32 - gaps) / rows - 2);
         int columnH = rows * (bh + 2) + gaps - 2;
         int bx = left, by = Math.clamp(height - columnH - 12, 28, canvasY), bw = 70;
+        int historyY = by;
+        if (!roomy) by += bh + 2; // below the button for the history
         String[] names = {"Brush [B]", "Eraser [E]", "Fill [F]", "Picker [I]", "Select [S]"};
         for (int i = 0; i < names.length; i++) {
             Tool t = Tool.values()[i];
@@ -282,6 +293,16 @@ public class PaintScreen extends Screen {
                         .bounds(canvasX + i * (tw + 2), tabY, tw, 16).build());
             }
         }
+        history.hide();
+        if (roomy) history.show(8, tabY, 18, height - 8, this::addRenderableWidget);
+        else {
+            if (historyOpen) {
+                for (var child : children()) if (child instanceof AbstractWidget w && w.getX() == bx) w.setVisible(false);
+                history.show(bx, historyY + bh + 2, bh, height - 8, this::addRenderableWidget);
+            }
+            addRenderableWidget(Button.builder(Component.literal(historyOpen ? "< Tools" : "History"), b -> toggleHistory())
+                    .bounds(bx, historyY, bw, bh).build());
+        }
         if (shapeTabs) {
             int n = shape.pieces.length + 1;
             int tw = (canvasW - (n - 1) * 2) / n;
@@ -313,6 +334,11 @@ public class PaintScreen extends Screen {
     private void toggleTrace() {
         trace = reference != null && !trace;
         rebuildWidgets(); // makes room for the slider
+    }
+
+    private void toggleHistory() {
+        historyOpen = !historyOpen;
+        rebuildWidgets();
     }
 
     private static class TraceSlider extends AbstractSliderButton {
@@ -984,6 +1010,7 @@ public class PaintScreen extends Screen {
         if (super.mouseClicked(event, doubleClick)) return true;
         double mx = event.x(), my = event.y();
         setFocused(null); // or the shortcuts still go to the colour field
+        if (history.mouseClicked(mx, my, event.isLeftMouse())) return true;
         int[] at = pasting || tool == Tool.SELECT && event.isLeftMouse() ? pixelAt(mx, my) : null;
         if (at != null) {
             dragging = 8;
@@ -1045,6 +1072,7 @@ public class PaintScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         double mx = event.x(), my = event.y();
+        if (history.mouseDragged(my)) return true;
         if (dragging == 7) dragSelection(mx, my);
         if (dragging >= 7) return true;
         if (dragging == 1 && shape != null) {
@@ -1089,12 +1117,13 @@ public class PaintScreen extends Screen {
             if (f >= 0) selectFace(f);
         }
         dragging = 0;
+        history.mouseReleased();
         return super.mouseReleased(event);
     }
 
     @Override
     public boolean mouseScrolled(double mx, double my, double dx, double dy) {
-        if (super.mouseScrolled(mx, my, dx, dy)) return true;
+        if (super.mouseScrolled(mx, my, dx, dy) || history.mouseScrolled(mx, my, dy)) return true;
         scrolled += dy; // touchpads scroll in small steps
         int steps = (int) scrolled;
         scrolled -= steps;
@@ -1215,9 +1244,11 @@ public class PaintScreen extends Screen {
         lastMouseY = mouseY;
         QuadBatch batch = QuadBatch.start(ctx); // everything apart from the text
         Component name = PaintKeys.displayName(key);
-        ctx.centeredText(font, Component.literal("Paint: ").append(name.copy().withStyle(ChatFormatting.YELLOW)), width / 2, 8, 0xFFFFFFFF);
+        ctx.centeredText(font, Component.literal("Paint: ").append(name.copy().withStyle(ChatFormatting.YELLOW)), middle, 8, 0xFFFFFFFF);
         ctx.centeredText(font, Component.literal("Every " + name.getString() + " in the world will look like this - forever.")
-                .withStyle(ChatFormatting.GRAY), width / 2, 18, 0xFFFFFFFF);
+                .withStyle(ChatFormatting.GRAY), middle, 18, 0xFFFFFFFF);
+        history.draw(ctx, font, mouseX, mouseY);
+        if (roomy) batch.fill(HistoryPanel.SPACE - 3, tabY, HistoryPanel.SPACE - 2, height - 8, 0x60FFFFFF);
 
         // which face tab is active
         if (tabbed) {
@@ -1389,7 +1420,7 @@ public class PaintScreen extends Screen {
                     : "Right-click = pick colour  |  number keys = pieces  |  arrow keys = turn")
                     : tabbed
                     ? "Right-click = pick colour  |  1-6 = faces, shift = several, A = all"
-                    : "Right-click a pixel = pick its colour").withStyle(ChatFormatting.DARK_GRAY), width / 2, height - 10, 0xFFFFFFFF);
+                    : "Right-click a pixel = pick its colour").withStyle(ChatFormatting.DARK_GRAY), middle, height - 10, 0xFFFFFFFF);
     }
 
     private static int tile3() {

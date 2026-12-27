@@ -56,6 +56,7 @@ public final class ClientPaints {
         PAINTS.put(key, pixels);
         if (!painter.isEmpty()) PAINTERS.put(key, painter);
         ShapeTextures.forget(key);
+        PaintHistory.add(key, width, pixels);
         if (PaintKeys.isMobKey(key)) return;
         upload(key, pixels, 0);
         for (Object o : owners().getOrDefault(key, List.of())) ((PaintFlag) o).paintedvoid$setPainted(true);
@@ -67,6 +68,7 @@ public final class ClientPaints {
         ShapeTextures.clear();
         PaintedItems.clearCache();
         PAINTS.clear();
+        PaintHistory.clear();
         WIDTHS.clear();
         ClientOptions.reset();
         PAINTERS.clear();

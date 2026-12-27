@@ -180,7 +180,11 @@ public final class PaintServer {
                     int t = line.indexOf('\t');
                     if (t > 0) {
                         Identifier k = parseKey(line.substring(0, t));
-                        if (k != null) painters.put(k, line.substring(t + 1));
+                        if (k == null) continue;
+                        painters.put(k, line.substring(t + 1));
+                        // the file has them in the order they were painted, unlike the folder
+                        int[] px = paints.remove(k);
+                        if (px != null) paints.put(k, px);
                     }
                 }
             }
@@ -375,6 +379,7 @@ public final class PaintServer {
         if (PaintKeys.isRightSize(key, px.length, width)) {
             int[] copy = px.clone();
             String name = player.getName().getString();
+            paints.remove(key); // so that it's the last one again
             paints.put(key, copy);
             if (PaintKeys.isMobKey(key)) mobWidths.put(key, width);
             painters.put(key, name);
