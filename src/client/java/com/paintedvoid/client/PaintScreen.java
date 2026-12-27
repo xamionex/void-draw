@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -56,6 +57,8 @@ public class PaintScreen extends Screen {
     private enum Tool { BRUSH, ERASER, FILL, PICKER, SELECT }
 
     private static final int MAX_BRUSH = 8;
+    /** How strongly the normal texture shows while tracing. Stays the same for the next painting. */
+    private static float traceOpacity = 0.5f;
 
     /** Copied pixels. They stay after the painter closes, so they can go on something else. */
     private record Clip(int w, int h, int[] px) {}
@@ -240,7 +243,7 @@ public class PaintScreen extends Screen {
         prevSize = Math.max(50, Math.min(100, doneY - 40 - prevY));
 
         // In low windows the buttons start above the canvas, or "All faces" would be cut off
-        int rows = block ? 11 : 10, gaps = block ? 12 : 6;
+        int rows = (block ? 11 : 10) + (trace ? 1 : 0), gaps = block ? 12 : 6;
         int bh = Math.min(18, (height - 32 - gaps) / rows - 2);
         int columnH = rows * (bh + 2) + gaps - 2;
         int bx = left, by = Math.clamp(height - columnH - 12, 28, canvasY), bw = 70;
@@ -256,9 +259,13 @@ public class PaintScreen extends Screen {
                 .bounds(bx, by, bw, bh).tooltip(Tooltip.create(Component.literal("Scroll for bigger ones"))).build());
         mirrorBtn = addRenderableWidget(Button.builder(Component.empty(), b -> { mirror = !mirror; refreshButtons(); })
                 .bounds(bx, by + (bh + 2), bw, bh).build());
-        traceBtn = addRenderableWidget(Button.builder(Component.empty(), b -> { trace = !trace; refreshButtons(); })
+        traceBtn = addRenderableWidget(Button.builder(Component.empty(), b -> toggleTrace())
                 .bounds(bx, by + 2 * (bh + 2), bw, bh).build());
         traceBtn.active = reference != null;
+        if (trace) {
+            addRenderableWidget(new TraceSlider(bx, by + 3 * (bh + 2), bw, bh));
+            by += bh + 2; // everything below moves down
+        }
         addRenderableWidget(Button.builder(Component.literal("Undo [^Z]"), b -> undo())
                 .bounds(bx, by + 3 * (bh + 2), bw, bh).build());
         fillBtn = addRenderableWidget(Button.builder(Component.empty(), b -> fillFace())
@@ -301,6 +308,30 @@ public class PaintScreen extends Screen {
                 .bounds(prevX, doneY + 22, 100, 20).build());
         refreshButtons();
         updateHexField();
+    }
+
+    private void toggleTrace() {
+        trace = reference != null && !trace;
+        rebuildWidgets(); // makes room for the slider
+    }
+
+    private static class TraceSlider extends AbstractSliderButton {
+        TraceSlider(int x, int y, int width, int height) {
+            super(x, y, width, height, Component.empty(), traceOpacity);
+            setTooltip(Tooltip.create(Component.literal("How strongly the normal texture shows")));
+            updateMessage();
+        }
+
+        @Override
+        protected void updateMessage() { setMessage(Component.literal(Math.round(value * 100) + "%")); }
+
+        @Override
+        protected void applyValue() { traceOpacity = (float) value; }
+    }
+
+    /** A pixel of the normal texture, as see-through as the slider says. */
+    private static int traced(int color) {
+        return (color & 0xFFFFFF) | Math.round(traceOpacity * 255) << 24;
     }
 
     private void refreshButtons() {
@@ -877,7 +908,7 @@ public class PaintScreen extends Screen {
                         if (x == cols - 1) order.add(new Piece(depth + 0.01f, b, c, null, null, 0x50FFFFFF));
                     }
                     if ((p >>> 24) != 0) col = shade(p | 0xFF000000, f.shade);
-                    else if (trace && hasReference(shape) && (reference[i] >>> 24) != 0) col = (shade(reference[i], f.shade) & 0xFFFFFF) | 0x90000000;
+                    else if (trace && hasReference(shape) && (reference[i] >>> 24) != 0) col = traced(shade(reference[i], f.shade));
                     else if (front) col = 0x1CFFFFFF;
                     else continue;
                     order.add(new Piece(depth, a, b, c, d, col));
@@ -1106,7 +1137,7 @@ public class PaintScreen extends Screen {
             case 'i' -> setTool(Tool.PICKER);
             case 's' -> setTool(Tool.SELECT);
             case 'm' -> mirror = !mirror;
-            case 't' -> trace = reference != null && !trace;
+            case 't' -> toggleTrace();
             case 'a' -> { if (tabbed) setAllFaces(!allFaces()); }
             default -> { return super.keyPressed(event); }
         }
@@ -1228,7 +1259,7 @@ public class PaintScreen extends Screen {
                 }
                 if ((p >>> 24) != 0) batch.fill(px, py, px + cell, py + cell, p);
                 if (trace && reference != null && (reference[o + y * N + x] >>> 24) != 0) {
-                    batch.fill(px, py, px + cell, py + cell, (reference[o + y * N + x] & 0xFFFFFF) | 0x70000000);
+                    batch.fill(px, py, px + cell, py + cell, traced(reference[o + y * N + x]));
                 }
                 // these don't end up anywhere on the block
                 if (block != null && !isUsed(x, y)) batch.fill(px, py, px + cell, py + cell, 0xC0202020);
