@@ -67,7 +67,7 @@ public class PaintScreen extends Screen {
     private final Deque<int[]> undo = new ArrayDeque<>();
 
     private Tool tool = Tool.BRUSH;
-    private boolean mirror, trace, submitted, confirming;
+    private boolean mirror, trace, submitted;
     /** Faces painted together: whatever you paint on the canvas goes on all of them. */
     private final boolean[] linked = {true, true, true, true, true, true};
     private int face = 1; // the face on the canvas (Direction ordinal)
@@ -277,9 +277,7 @@ public class PaintScreen extends Screen {
         if (allBtn != null) {
             allBtn.setMessage(allFaces() ? Component.literal("All faces: ON").withStyle(ChatFormatting.GREEN) : Component.literal("All faces: off"));
         }
-        doneBtn.setMessage(confirming
-                ? Component.literal("Sure? Forever!").withStyle(ChatFormatting.GOLD)
-                : Component.literal("Done"));
+        doneBtn.setMessage(Component.literal("Done"));
     }
 
     // ------------------------------------------------------------------ faces
@@ -469,11 +467,6 @@ public class PaintScreen extends Screen {
     }
 
     private void done() {
-        if (!confirming) {
-            confirming = true;
-            refreshButtons();
-            return;
-        }
         submitted = true;
         ClientPlayNetworking.send(new Payloads.SubmitPaint(key, pixels.clone()));
         onClose();
@@ -761,7 +754,6 @@ public class PaintScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (super.mouseClicked(event, doubleClick)) return true;
         double mx = event.x(), my = event.y();
-        if (confirming) { confirming = false; refreshButtons(); }
         if (shape != null && mainView().contains(mx, my)) {
             int[] hit = pickShape(mainView(), mx, my);
             pressX = mx;
@@ -1137,7 +1129,6 @@ public class PaintScreen extends Screen {
     }
 
     public void testSubmit() {
-        confirming = true;
         done();
     }
 
