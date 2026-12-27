@@ -59,7 +59,10 @@ public final class BlockShape {
     }
 
     /** Models can change when resources are loaded. */
-    static synchronized void clearCache() { CACHE.clear(); }
+    static synchronized void clearCache() {
+        CACHE.clear();
+        ChestShape.clearCache();
+    }
 
     public boolean uses(int face, int x, int y) {
         int pixel = y * N + x;
@@ -73,6 +76,8 @@ public final class BlockShape {
     private record Side(BakedQuad quad, int face, float[][] uv) {}
 
     private static BlockShape create(Block block) {
+        if (ChestShape.isChest(block))
+            return new BlockShape(Kind.PARTIAL, ShapeModel.block(List.of(ChestShape.outside())), ChestShape.used(), Direction.NORTH.ordinal());
         BitSet all = new BitSet(TOTAL);
         all.set(0, TOTAL);
         BlockShape cube = new BlockShape(Kind.CUBE, null, all, 1);

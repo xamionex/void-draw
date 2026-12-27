@@ -10,6 +10,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.util.Util;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -27,16 +28,11 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
-import java.util.stream.Stream;
 
 /** Server side: who paints what, saving paintings, and telling everyone about them. */
 public final class PaintServer {
     /** After closing the painter without finishing, inventory pickups won't re-open it for this long. */
     private static final long SNOOZE_MS = 60_000;
-
-    /** Ids that changed since Minecraft 1.21.5, so paintings from older worlds still find their block. */
-    private static final Map<Identifier, Identifier> RENAMED = Map.of(
-            Identifier.withDefaultNamespace("chain"), Identifier.withDefaultNamespace("iron_chain"));
 
     private final MinecraftServer server;
     private final Path dir;
@@ -46,6 +42,8 @@ public final class PaintServer {
     private final Map<Identifier, UUID> reservedBy = new HashMap<>();
     private final Map<UUID, Deque<Identifier>> queues = new HashMap<>();
     private final Map<UUID, Identifier> active = new HashMap<>();
+    /** Players who have the screen open right now. Active ones can still be waiting for another screen to close. */
+    private final Set<UUID> busy = new HashSet<>();
     /** Things a player skipped (Esc / Later): picked-up items won't ask again until this time. */
     private final Map<UUID, Map<Identifier, Long>> snoozedUntil = new HashMap<>();
     /** Liquids a player skipped while standing in them: asks again once they've got out and back in. */
@@ -60,6 +58,24 @@ public final class PaintServer {
     private final Map<UUID, Model> posing = new HashMap<>();
     /** Mobs that a player's game can't show in the painter, for example because another mod draws them in its own way. */
     private final Map<UUID, Set<Identifier>> impossible = new HashMap<>();
+
+    private static final int IMPORTS_PER_TICK = 20;
+    private boolean importing;
+    /** Paintings that were read already and still have to be brought in. */
+    private RunningImport imports;
+
+    private static final class RunningImport {
+        final UUID player;
+        final Deque<Map.Entry<Identifier, PaintFiles.Painting>> left;
+        final List<String> broken;
+        int count;
+
+        RunningImport(UUID player, Deque<Map.Entry<Identifier, PaintFiles.Painting>> left, List<String> broken) {
+            this.player = player;
+            this.left = left;
+            this.broken = broken;
+        }
+    }
 
     /** @param movement how the mob was moving before, because others can push it around while it holds still */
     private record Model(Mob mob, Vec3 movement) {}
@@ -117,79 +133,16 @@ public final class PaintServer {
 
     // ---------------------------------------------------------------- storage
 
-    private static String fileName(Identifier key) {
-        return key.getNamespace() + "__" + key.getPath().replace('/', '~') + ".png";
-    }
-
-    private static Identifier keyFromFile(String name) {
-        String base = name.substring(0, name.length() - 4);
-        int i = base.indexOf("__");
-        if (i < 0) return null;
-        return parseKey(base.substring(0, i) + ":" + base.substring(i + 2).replace('~', '/'));
-    }
-
-    private static Identifier parseKey(String s) {
-        Identifier key = Identifier.tryParse(s);
-        return key == null ? null : RENAMED.getOrDefault(key, key);
-    }
-
     private void load() {
-        if (!Files.isDirectory(dir)) return;
-        try (Stream<Path> files = Files.list(dir)) {
-            for (Path p : (Iterable<Path>) files::iterator) {
-                String n = p.getFileName().toString();
-                if (!n.endsWith(".png")) continue;
-                Identifier key = keyFromFile(n);
-                if (key == null) continue;
-                try {
-                    BufferedImage img = ImageIO.read(p.toFile());
-                    if (img == null) continue;
-                    if (PaintKeys.isMobKey(key)) {
-                        int mw = img.getWidth(), mh = img.getHeight();
-                        if (!PaintKeys.isRightSize(key, mw * mh, mw)) continue;
-                        paints.put(key, img.getRGB(0, 0, mw, mh, null, 0, mw));
-                        mobWidths.put(key, mw);
-                        continue;
-                    }
-                    int w = PaintKeys.imageWidth(key), h = PaintKeys.imageHeight(key);
-                    int[] px;
-                    if (img.getWidth() == w && img.getHeight() == h) {
-                        px = PaintKeys.fromImage(key, img.getRGB(0, 0, w, h, null, 0, w));
-                    } else if (!PaintKeys.isShapeKey(key) && img.getWidth() == PaintKeys.SIZE && img.getHeight() == PaintKeys.SIZE) {
-                        // older single-texture painting: use it on every face
-                        int[] one = img.getRGB(0, 0, PaintKeys.SIZE, PaintKeys.SIZE, null, 0, PaintKeys.SIZE);
-                        px = new int[PaintKeys.pixels(key)];
-                        for (int f = 0; f < PaintKeys.faces(key); f++) System.arraycopy(one, 0, px, f * PaintKeys.PIXELS, PaintKeys.PIXELS);
-                    } else {
-                        // e.g. armour painted flat in 1.4.0: it gets painted again, in 3D this time
-                        PaintedVoid.LOGGER.info("Void Draw: {} was painted in an older format; it can be painted again", key);
-                        continue;
-                    }
-                    paints.put(key, px);
-                } catch (IOException e) {
-                    PaintedVoid.LOGGER.warn("Could not read painting {}", p, e);
-                }
-            }
-        } catch (IOException e) {
-            PaintedVoid.LOGGER.error("Could not list paintings in {}", dir, e);
-        }
-        try {
-            Path meta = dir.resolve("painters.txt");
-            if (Files.exists(meta)) {
-                for (String line : Files.readAllLines(meta)) {
-                    int t = line.indexOf('\t');
-                    if (t > 0) {
-                        Identifier k = parseKey(line.substring(0, t));
-                        if (k == null) continue;
-                        painters.put(k, line.substring(t + 1));
-                        // the file has them in the order they were painted, unlike the folder
-                        int[] px = paints.remove(k);
-                        if (px != null) paints.put(k, px);
-                    }
-                }
-            }
-        } catch (IOException ignored) {}
+        PaintFiles.read(dir, PaintFiles.list(dir), new ArrayList<>()).forEach(this::put);
         PaintedVoid.LOGGER.info("Void Draw: loaded {} paintings", paints.size());
+    }
+
+    private void put(Identifier key, PaintFiles.Painting p) {
+        paints.remove(key); // so that it's the last one again
+        paints.put(key, p.pixels());
+        if (PaintKeys.isMobKey(key)) mobWidths.put(key, p.width());
+        painters.put(key, p.painter());
     }
 
     private void save(Identifier key, int[] px, String painter) {
@@ -199,8 +152,8 @@ public final class PaintServer {
             int w = mob ? mobWidths.get(key) : PaintKeys.imageWidth(key), h = mob ? px.length / w : PaintKeys.imageHeight(key);
             BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
             img.setRGB(0, 0, w, h, mob ? px : PaintKeys.toImage(key, px), 0, w);
-            ImageIO.write(img, "png", dir.resolve(fileName(key)).toFile());
-            Files.writeString(dir.resolve("painters.txt"), key + "\t" + painter + "\n",
+            ImageIO.write(img, "png", dir.resolve(PaintFiles.fileName(key)).toFile());
+            Files.writeString(dir.resolve(PaintFiles.PAINTERS), key + "\t" + painter + "\n",
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
             PaintedVoid.LOGGER.error("Could not save painting {}", key, e);
@@ -223,8 +176,22 @@ public final class PaintServer {
         return ServerPlayNetworking.canSend(player, Payloads.OpenPainter.ID);
     }
 
+    /** A player opened or closed the painter. */
+    public void onBusy(ServerPlayer player, boolean isBusy) { setBusy(player.getUUID(), isBusy); }
+
+    private void setBusy(UUID id, boolean isBusy) {
+        if (isBusy ? !busy.add(id) : !busy.remove(id)) return;
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) sendBusy(p, id, isBusy);
+    }
+
+    /** Older versions of the mod don't know this message. */
+    private static void sendBusy(ServerPlayer to, UUID id, boolean isBusy) {
+        if (ServerPlayNetworking.canSend(to, Payloads.PlayerBusy.ID)) ServerPlayNetworking.send(to, new Payloads.PlayerBusy(id, isBusy));
+    }
+
     public void onJoin(ServerPlayer player) {
         if (!hasMod(player)) return;
+        for (UUID id : busy) sendBusy(player, id, true);
         sendOptions(player);
         for (var e : paints.entrySet()) {
             ServerPlayNetworking.send(player, new Payloads.SyncPaint(e.getKey(), mobWidths.getOrDefault(e.getKey(), 0), e.getValue(),
@@ -233,6 +200,7 @@ public final class PaintServer {
     }
 
     public void onLeave(ServerPlayer player) {
+        setBusy(player.getUUID(), false);
         UUID id = player.getUUID();
         reservedBy.values().removeIf(id::equals);
         queues.remove(id);
@@ -311,6 +279,56 @@ public final class PaintServer {
         if (model != null) model.mob.setDeltaMovement(model.movement);
     }
 
+    // ---------------------------------------------------------------- import
+
+    private Importer importer() {
+        if (validKeys == null) validKeys = PaintKeys.allKeys();
+        return new Importer(server.getWorldPath(LevelResource.ROOT), !server.isDedicatedServer(), validKeys, Set.copyOf(paints.keySet()));
+    }
+
+    /** The files are read on another thread, because there can be hundreds of them. */
+    public void onFindImports(ServerPlayer player) {
+        if (!canChangeOptions(player)) return;
+        Importer importer = importer();
+        Util.ioPool().execute(() -> {
+            List<Payloads.Source> sources = importer.sources();
+            server.execute(() -> ServerPlayNetworking.send(player, new Payloads.Imports(sources)));
+        });
+    }
+
+    public void onImport(ServerPlayer player, String world) {
+        if (!canChangeOptions(player) || importing) return;
+        importing = true;
+        Importer importer = importer();
+        Util.ioPool().execute(() -> {
+            Importer.Result result = new Importer.Result(new LinkedHashMap<>(), new ArrayList<>());
+            try {
+                result = importer.read(world);
+            } catch (RuntimeException e) {
+                PaintedVoid.LOGGER.error("Could not import the paintings of {}", world, e);
+            }
+            Importer.Result done = result;
+            server.execute(() -> imports = new RunningImport(player.getUUID(), new ArrayDeque<>(done.paintings().entrySet()), done.broken()));
+        });
+    }
+
+    /** Called every tick: brings in a few paintings at a time, or saving hundreds of them would freeze the game. */
+    public void continueImport() {
+        if (imports == null) return;
+        for (int i = 0; i < IMPORTS_PER_TICK && !imports.left.isEmpty(); i++) {
+            var next = imports.left.poll();
+            // someone may have painted it in the meantime, and those always stay
+            if (isPainted(next.getKey())) continue;
+            finish(next.getKey(), next.getValue());
+            imports.count++;
+        }
+        if (!imports.left.isEmpty()) return;
+        ServerPlayer player = server.getPlayerList().getPlayer(imports.player);
+        if (player != null) ServerPlayNetworking.send(player, new Payloads.ImportDone(imports.count, imports.broken));
+        imports = null;
+        importing = false;
+    }
+
     // ---------------------------------------------------------------- mobs
 
     /** Asks to paint this mob if nobody has yet. With the re-paint key it opens for painted ones too. */
@@ -371,23 +389,24 @@ public final class PaintServer {
         models.remove(id);
     }
 
+    /** Saves a new painting and shows it to everyone. */
+    private void finish(Identifier key, PaintFiles.Painting painting) {
+        put(key, painting);
+        save(key, painting.pixels(), painting.painter());
+        Payloads.SyncPaint msg = new Payloads.SyncPaint(key, painting.width(), painting.pixels(), painting.painter());
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            if (hasMod(p)) ServerPlayNetworking.send(p, msg);
+        }
+    }
+
     public void onSubmit(ServerPlayer player, Identifier key, int width, int[] px) {
         UUID id = player.getUUID();
         if (!key.equals(active.get(id))) return; // not yours to paint
         stopPainting(id);
         reservedBy.remove(key);
         if (PaintKeys.isRightSize(key, px.length, width)) {
-            int[] copy = px.clone();
             String name = player.getName().getString();
-            paints.remove(key); // so that it's the last one again
-            paints.put(key, copy);
-            if (PaintKeys.isMobKey(key)) mobWidths.put(key, width);
-            painters.put(key, name);
-            save(key, copy, name);
-            Payloads.SyncPaint msg = new Payloads.SyncPaint(key, width, copy, name);
-            for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-                if (hasMod(p)) ServerPlayNetworking.send(p, msg);
-            }
+            finish(key, new PaintFiles.Painting(px.clone(), width, name));
             server.getPlayerList().broadcastSystemMessage(Component.literal(name + " painted ").withStyle(ChatFormatting.YELLOW)
                     .append(PaintKeys.displayName(key).copy().withStyle(ChatFormatting.GOLD))
                     .append(Component.literal("!").withStyle(ChatFormatting.YELLOW)), false);

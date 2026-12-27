@@ -4,6 +4,7 @@ import com.paintedvoid.PaintOption;
 import com.paintedvoid.net.Payloads;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
@@ -30,5 +31,10 @@ public class OptionsScreen extends OptionsSubScreen {
             button.active = editable;
             list.addBig(button);
         }
+        if (!ClientPlayNetworking.canSend(Payloads.FindImports.ID)) return;
+        Button imports = Button.builder(Component.translatable("paintedvoid.import"), b -> minecraft.gui.setScreen(new ImportScreen(lastScreen))).width(310).build();
+        imports.setTooltip(Tooltip.create(Component.translatable("paintedvoid.import.description")));
+        imports.active = editable;
+        list.addBig(imports);
     }
 }

@@ -8,7 +8,10 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.List;
+import java.util.UUID;
 
 public final class Payloads {
     private Payloads() {}
@@ -96,6 +99,79 @@ public final class Payloads {
         public static final StreamCodec<RegistryFriendlyByteBuf, CancelPaint> CODEC = StreamCodec.ofMember(
                 (p, buf) -> { buf.writeIdentifier(p.key); buf.writeBoolean(p.impossible); },
                 buf -> new CancelPaint(buf.readIdentifier(), buf.readBoolean()));
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    /** Client -> server: I opened or closed the painter. */
+    public record Busy(boolean busy) implements CustomPacketPayload {
+        public static final Type<Busy> ID = id("busy");
+        public static final StreamCodec<RegistryFriendlyByteBuf, Busy> CODEC = StreamCodec.ofMember(
+                (p, buf) -> buf.writeBoolean(p.busy), buf -> new Busy(buf.readBoolean()));
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    /** Server -> client: another player did that. */
+    public record PlayerBusy(UUID player, boolean busy) implements CustomPacketPayload {
+        public static final Type<PlayerBusy> ID = id("player_busy");
+        public static final StreamCodec<RegistryFriendlyByteBuf, PlayerBusy> CODEC = StreamCodec.ofMember(
+                (p, buf) -> { buf.writeUUID(p.player); buf.writeBoolean(p.busy); },
+                buf -> new PlayerBusy(buf.readUUID(), buf.readBoolean()));
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    /** Client -> server: which worlds have paintings? */
+    public record FindImports() implements CustomPacketPayload {
+        public static final Type<FindImports> ID = id("find_imports");
+        public static final StreamCodec<RegistryFriendlyByteBuf, FindImports> CODEC = StreamCodec.unit(new FindImports());
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    /** Client -> server: bring the paintings of this world over. */
+    public record RunImport(String world) implements CustomPacketPayload {
+        public static final Type<RunImport> ID = id("run_import");
+        public static final StreamCodec<RegistryFriendlyByteBuf, RunImport> CODEC = StreamCodec.ofMember(
+                (p, buf) -> buf.writeUtf(p.world), buf -> new RunImport(buf.readUtf()));
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    /**
+     * A world with paintings.
+     * @param files how many there are
+     * @param missing how many of them are of things that nobody has painted here yet
+     */
+    public record Source(String world, boolean current, int files, int missing) {}
+
+    /** Server -> client: the answer to FindImports. */
+    public record Imports(List<Source> sources) implements CustomPacketPayload {
+        public static final Type<Imports> ID = id("imports");
+        public static final StreamCodec<RegistryFriendlyByteBuf, Imports> CODEC = StreamCodec.ofMember(
+                (p, buf) -> {
+                    buf.writeVarInt(p.sources.size());
+                    for (Source s : p.sources) { buf.writeUtf(s.world); buf.writeBoolean(s.current); buf.writeVarInt(s.files); buf.writeVarInt(s.missing); }
+                },
+                buf -> {
+                    List<Source> sources = new ArrayList<>();
+                    for (int i = buf.readVarInt(); i > 0; i--) sources.add(new Source(buf.readUtf(), buf.readBoolean(), buf.readVarInt(), buf.readVarInt()));
+                    return new Imports(sources);
+                });
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    /** Server -> client: how the import went. Broken are the names of files that didn't work. */
+    public record ImportDone(int paintings, List<String> broken) implements CustomPacketPayload {
+        public static final Type<ImportDone> ID = id("import_done");
+        public static final StreamCodec<RegistryFriendlyByteBuf, ImportDone> CODEC = StreamCodec.ofMember(
+                (p, buf) -> {
+                    buf.writeVarInt(p.paintings);
+                    buf.writeVarInt(p.broken.size());
+                    p.broken.forEach(buf::writeUtf);
+                },
+                buf -> {
+                    int paintings = buf.readVarInt();
+                    List<String> broken = new ArrayList<>();
+                    for (int i = buf.readVarInt(); i > 0; i--) broken.add(buf.readUtf());
+                    return new ImportDone(paintings, broken);
+                });
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 }

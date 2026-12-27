@@ -88,6 +88,13 @@ public class PaintedVoidClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Payloads.SyncPaint.ID,
                 (p, ctx) -> ClientPaints.accept(p.key(), p.width(), p.pixels(), p.painter()));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.Options.ID, (p, ctx) -> ClientOptions.accept(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.PlayerBusy.ID, (p, ctx) -> BusyPlayers.accept(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.Imports.ID, (p, ctx) -> {
+            if (ctx.client().gui.screen() instanceof ImportScreen screen) screen.accept(p.sources());
+        });
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.ImportDone.ID, (p, ctx) -> {
+            if (ctx.client().gui.screen() instanceof ImportScreen screen) screen.accept(p);
+        });
         ClientPlayNetworking.registerGlobalReceiver(Payloads.OpenPainter.ID,
                 (p, ctx) -> {
                     waiting = p;
@@ -99,6 +106,7 @@ public class PaintedVoidClient implements ClientModInitializer {
         ClientPlayConnectionEvents.INIT.register((handler, client) -> {
             ClientPaints.clear();
             seenMobs.clear();
+            BusyPlayers.clear();
             waiting = null;
         });
         ClientTickEvents.END_CLIENT_TICK.register(PaintedVoidClient::tick);
@@ -111,6 +119,7 @@ public class PaintedVoidClient implements ClientModInitializer {
         ClientPaints.tick(client);
         while (repaintKey.consumeClick()) requestRepaint(client);
         openWaiting(client);
+        BusyPlayers.tick(client);
         lookAtMob(client);
     }
 

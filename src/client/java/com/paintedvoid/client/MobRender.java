@@ -55,7 +55,7 @@ public final class MobRender {
         Identifier paint = ShapeTextures.mob(key);
         // clear pixels of a painted mob show the sky too
         if (ClientOptions.is(PaintOption.HIDE_UNPAINTED_MOBS) && !state.isInvisible)
-            collector.order(SKY_ORDER).submitModel(model, modelState, pose, SKY.apply(normalTexture), light, overlay, -1, null, 0);
+            submitSky(collector, model, modelState, pose, normalTexture, light, overlay);
         if (paint != null) {
             RenderType type = state.isInvisible ? RenderTypes.entityTranslucentCull(paint) : RenderTypes.entityCutout(paint);
             collector.submitModel(model, modelState, pose, type, light, overlay, state.isInvisible ? GHOST : -1, null, outline);
@@ -63,6 +63,11 @@ public final class MobRender {
             collector.submitModel(model, modelState, pose, RenderTypes.outline(normalTexture), light, overlay, -1, null, outline);
         }
         return true;
+    }
+
+    /** Makes a model look like the sky. */
+    public static <S> void submitSky(SubmitNodeCollector collector, Model<? super S> model, S modelState, PoseStack pose, Identifier normalTexture, int light, int overlay) {
+        collector.order(SKY_ORDER).submitModel(model, modelState, pose, SKY.apply(normalTexture), light, overlay, -1, null, 0);
     }
 
     /** Layers that are part of the normal look of a mob, like wool and glowing eyes. Armour, held items and such still show. */

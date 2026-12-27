@@ -6,7 +6,7 @@ This is a port of [xuemetic/void-draw](https://github.com/xuemetic/void-draw), w
 
 ![Painting the Dirt block, with earlier faces on the left](screenshots/painting-dirt.png)
 
-Every block looks like the sky, and every item, liquid and piece of armour starts out invisible. Mobs look like the sky too. The first time anyone breaks a block, picks up an item, touches a liquid, puts on armour or meets a mob that nobody has painted yet, a paint editor opens. Whatever you paint becomes how **every** one of those looks, for everyone, **forever**. Mobs, armour, shields, beds and small blocks like torches and lanterns are painted in 3D, straight onto their real shape, and flowers and crops on a single canvas. Later, press **K** (changeable in Controls) to re-paint the mob you are looking at, the item in your hand, or the block you are looking at when your hand is empty.
+Every block looks like the sky, and every item, liquid and piece of armour starts out invisible. Mobs look like the sky too. The first time anyone breaks a block, picks up an item, touches a liquid, puts on armour or meets a mob that nobody has painted yet, a paint editor opens. Whatever you paint becomes how **every** one of those looks, for everyone, **forever**. While you paint, the others see **\<Drawing>** above your name. Mobs, armour, shields, beds and small blocks like torches and lanterns are painted in 3D, straight onto their real shape, and flowers and crops on a single canvas. Later, press **K** (changeable in Controls) to re-paint the mob you are looking at, the item in your hand, or the block you are looking at when your hand is empty.
 
 ![A house, trees, a pond and animals that were all painted](screenshots/painted-world.png)
 
@@ -26,11 +26,15 @@ Each world has its own options. While you are in it, open the pause menu and cli
 - **Hide Unpainted Blocks** (on): turn it off to give unpainted blocks, items, liquids and armour their normal look.
 - **Hide Unpainted Mobs** (on): the same for mobs, when they must be drawn.
 
+## Paintings of other worlds
+
+The host can bring over the paintings of another world: open the options, click **Import Paintings** and choose the world they're from. Everything that's painted already stays as it is, and the other world keeps its paintings. On a server, copy the `paintedvoid` folder of the other world into the folder of the server's world first, and call it `paintedvoid_import`.
+
 ## How to install
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-draw-1.8.1+26.4.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-draw-1.9.0+26.4.1.jar`** from the [latest release](../../releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
 3. Start Minecraft with the **Fabric 26.4.1** profile.
 

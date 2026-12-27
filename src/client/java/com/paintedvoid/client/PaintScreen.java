@@ -171,6 +171,7 @@ public class PaintScreen extends Screen {
                 copySprite(s, out, 0);
                 return out;
             }
+            if (ChestShape.isChest(BuiltInRegistries.BLOCK.getValue(key))) return ChestShape.reference(BuiltInRegistries.BLOCK.getValue(key));
             List<BlockStateModelPart> parts = PaintedBlockModel.unpaintedParts(BlockShape.displayState(BuiltInRegistries.BLOCK.getValue(key)));
             TextureAtlasSprite particle = null;
             TextureAtlasSprite[] perFace = new TextureAtlasSprite[6];
