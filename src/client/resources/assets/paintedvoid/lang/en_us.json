@@ -1,7 +1,7 @@
 {
   "key.category.paintedvoid.void_draw": "Void Draw",
   "key.paintedvoid.repaint": "Re-paint Mob, Held Item or Block",
-  "key.paintedvoid.world_options": "World Options",
+  "paintedvoid.pause_button": "Void Draw...",
   "options.paintedvoid.title": "Void Draw Options",
   "options.paintedvoid.everyone": "These apply to everyone in this world.",
   "options.paintedvoid.no_world": "Join a world to change its options.",

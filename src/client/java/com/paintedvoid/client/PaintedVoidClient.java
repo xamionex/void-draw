@@ -14,14 +14,21 @@ import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.render.fluid.v1.FluidRenderingRegistry;
-import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.core.registries.BuiltInClientRegistries;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.block.FluidModel;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.Registry;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
@@ -43,10 +50,13 @@ public class PaintedVoidClient implements ClientModInitializer {
     /** After all other mods that change models, because things like connected textures have to work on the normal ones. */
     private static final Identifier PAINT_PHASE = Identifier.fromNamespaceAndPath(PaintedVoid.MOD_ID, "paint");
     private static KeyMapping repaintKey;
-    /** Null with Mod Menu, which has a button for the options (see ModMenuIntegration). */
-    private static KeyMapping optionsKey;
     /** Kinds of mobs that opened the painter once already, so looking at them doesn't any more. */
     private static final Set<Identifier> seenMobs = new HashSet<>();
+    /** A painter that has to wait until the screens of Void Record are closed, or it would interrupt a recording. */
+    private static Payloads.OpenPainter waiting;
+    /** Void Record goes from its list to the recorder without a screen in between for a moment. */
+    private static final int WAIT_TICKS = 5;
+    private static int waited;
 
     @Override
     public void onInitializeClient() {
@@ -54,10 +64,6 @@ public class PaintedVoidClient implements ClientModInitializer {
         repaintKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.paintedvoid.repaint", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, category),
                 KeyMappingContext.IN_GAME);
-        if (!FabricLoader.getInstance().isModLoaded("modmenu"))
-            optionsKey = KeyMappingHelper.registerKeyMapping(
-                    new KeyMapping("key.paintedvoid.world_options", InputConstants.Type.KEYBOARD, InputConstants.KEY_J, category),
-                    KeyMappingContext.IN_GAME);
 
         Registry.register(BuiltInClientRegistries.SPRITE_SOURCE_TYPE,
                 Identifier.fromNamespaceAndPath(PaintedVoid.MOD_ID, "paintings"), PaintSpriteSource.CODEC);
@@ -83,21 +89,40 @@ public class PaintedVoidClient implements ClientModInitializer {
                 (p, ctx) -> ClientPaints.accept(p.key(), p.width(), p.pixels(), p.painter()));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.Options.ID, (p, ctx) -> ClientOptions.accept(p));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.OpenPainter.ID,
-                (p, ctx) -> openPainter(ctx.client(), p.key(), p.entity()));
+                (p, ctx) -> {
+                    waiting = p;
+                    waited = WAIT_TICKS; // opens right away if nothing is in the way
+                    openWaiting(ctx.client());
+                });
 
         // when joining instead of leaving, because the game drops everything that's scheduled while it leaves a world
         ClientPlayConnectionEvents.INIT.register((handler, client) -> {
             ClientPaints.clear();
             seenMobs.clear();
+            waiting = null;
         });
         ClientTickEvents.END_CLIENT_TICK.register(PaintedVoidClient::tick);
+        ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
+            if (screen instanceof PauseScreen pause && pause.showsPauseMenu() && ClientPlayNetworking.canSend(Payloads.SetOption.ID)) addButton(client, pause);
+        });
     }
 
     private static void tick(Minecraft client) {
         ClientPaints.tick(client);
         while (repaintKey.consumeClick()) requestRepaint(client);
-        while (optionsKey != null && optionsKey.consumeClick()) client.gui.setScreen(new OptionsScreen(null));
+        openWaiting(client);
         lookAtMob(client);
+    }
+
+    private static void openWaiting(Minecraft client) {
+        if (waiting == null) return;
+        Screen screen = client.gui.screen();
+        if (screen != null && screen.getClass().getName().startsWith("com.voidrecord.")) waited = 0;
+        else if (waited++ >= WAIT_TICKS) {
+            Payloads.OpenPainter next = waiting;
+            waiting = null;
+            openPainter(client, next.key(), next.entity());
+        }
     }
 
     private static void openPainter(Minecraft client, Identifier key, int entity) {
@@ -151,5 +176,33 @@ public class PaintedVoidClient implements ClientModInitializer {
     private static void registerLiquid(Fluid fluid, Block block) {
         Material paint = new Material(PaintSheet.liquidSprite(PaintKeys.of(block)), true);
         FluidRenderingRegistry.register(fluid, new FluidModel.Unbaked(paint, paint, paint, null));
+    }
+
+    /**
+     * Below all other buttons of the pause menu, or in the corner if there's no space.
+     * Void Record has a button there too, so both share a row.
+     */
+    private static void addButton(Minecraft client, PauseScreen screen) {
+        int bottom = 0;
+        AbstractWidget other = null;
+        for (AbstractWidget widget : Screens.getWidgets(screen)) {
+            if (widget.getMessage().getContents() instanceof TranslatableContents text && text.getKey().equals("voidrecord.do_over_sounds")) other = widget;
+            if (widget.getX() < screen.width / 2 + 102 && widget.getX() + widget.getWidth() > screen.width / 2 - 102) bottom = Math.max(bottom, widget.getY() + widget.getHeight());
+        }
+        int x = screen.width / 2 - 102, y = bottom + 4, w = 204;
+        if (other != null && other.getWidth() == w) {
+            other.setWidth(98);
+            x += 106;
+            y = other.getY();
+            w = 98;
+        } else if (other != null) {
+            x = other.getX();
+            y = other.getY() + 24;
+            w = other.getWidth();
+        } else if (y + 20 > screen.height) {
+            x = y = 4;
+            w = 98;
+        }
+        Screens.getWidgets(screen).add(Button.builder(Component.translatable("paintedvoid.pause_button"), b -> client.gui.setScreen(new OptionsScreen(screen))).bounds(x, y, w, 20).build());
     }
 }

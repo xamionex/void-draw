@@ -10,7 +10,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.OptionsSubScreen;
 import net.minecraft.network.chat.Component;
 
-/** The options of the world, opened from Mod Menu or with a key. Everyone can look at them, but only the host and operators can change them. */
+/** The options of the world, opened from the pause menu or Mod Menu. Everyone can look at them, but only the host and operators can change them. */
 public class OptionsScreen extends OptionsSubScreen {
     public OptionsScreen(Screen parent) {
         super(parent, Minecraft.getInstance().options, Component.translatable("options.paintedvoid.title"));
