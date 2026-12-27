@@ -3,6 +3,8 @@ package com.paintedvoid.client.mixin;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.paintedvoid.PaintKeys;
+import com.paintedvoid.PaintOption;
+import com.paintedvoid.client.ClientOptions;
 import com.paintedvoid.client.ClientPaints;
 import com.paintedvoid.client.ShapeTextures;
 import net.minecraft.client.renderer.entity.layers.EquipmentLayerRenderer;
@@ -36,14 +38,14 @@ public class EquipmentLayerRendererMixin {
     private void paintedvoid$hide(CallbackInfoReturnable<Integer> cir, @Local(argsOnly = true) EquipmentClientInfo.LayerType type,
                                   @Local(argsOnly = true) ResourceKey<EquipmentAsset> asset, @Local(argsOnly = true, ordinal = 2) int order) {
         Identifier key = paintedvoid$key(type, asset);
-        if (key != null && ClientPaints.get(key) == null) cir.setReturnValue(order);
+        if (key != null && ClientPaints.get(key) == null && ClientOptions.is(PaintOption.HIDE_UNPAINTED_BLOCKS)) cir.setReturnValue(order);
     }
 
     @ModifyVariable(method = RENDER, at = @At("STORE"), name = "layerTexture")
     private Identifier paintedvoid$texture(Identifier tex, @Local(argsOnly = true) EquipmentClientInfo.LayerType type,
                                            @Local(argsOnly = true) ResourceKey<EquipmentAsset> asset) {
         Identifier key = paintedvoid$key(type, asset);
-        if (key == null) return tex;
+        if (key == null || ClientPaints.get(key) == null) return tex;
         return type == EquipmentClientInfo.LayerType.HUMANOID_BABY ? ShapeTextures.babyArmor(key)
                 : ShapeTextures.armor(key, type == EquipmentClientInfo.LayerType.HUMANOID_LEGGINGS);
     }
@@ -53,6 +55,7 @@ public class EquipmentLayerRendererMixin {
             target = "Lnet/minecraft/client/renderer/entity/layers/EquipmentLayerRenderer;getColorForLayer(Lnet/minecraft/client/resources/model/EquipmentClientInfo$Layer;I)I"))
     private int paintedvoid$noTint(int color, @Local(argsOnly = true) EquipmentClientInfo.LayerType type,
                                    @Local(argsOnly = true) ResourceKey<EquipmentAsset> asset) {
-        return paintedvoid$key(type, asset) != null ? -1 : color;
+        Identifier key = paintedvoid$key(type, asset);
+        return key != null && ClientPaints.get(key) != null ? -1 : color;
     }
 }

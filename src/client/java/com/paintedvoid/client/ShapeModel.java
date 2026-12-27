@@ -35,22 +35,52 @@ public final class ShapeModel {
         /** Middle of the box this side belongs to (to tell which way the side faces). */
         public final float[] boxCentre;
 
+        /** Which way the side faces, or null to tell by the middle of its box. */
+        public final float[] out;
+
         Face(float[][] p, float u1, float v1, float u2, float v2, int piece, float shade, float[] boxCentre) {
-            this.p = p; this.u1 = u1; this.v1 = v1; this.u2 = u2; this.v2 = v2; this.piece = piece; this.shade = shade;
-            this.boxCentre = boxCentre;
+            this(p, u1, v1, u2, v2, piece, shade, boxCentre, null);
         }
 
-        public int uMin() { return (int) Math.min(u1, u2); }
-        public int uMax() { return (int) Math.max(u1, u2); }
-        public int vMin() { return (int) Math.min(v1, v2); }
-        public int vMax() { return (int) Math.max(v1, v2); }
+        Face(float[][] p, float u1, float v1, float u2, float v2, int piece, float shade, float[] boxCentre, float[] out) {
+            this.p = p; this.u1 = u1; this.v1 = v1; this.u2 = u2; this.v2 = v2; this.piece = piece; this.shade = shade;
+            this.boxCentre = boxCentre;
+            this.out = out;
+        }
+
+        public int uMin() { return (int) Math.floor(Math.min(u1, u2)); }
+        public int uMax() { return (int) Math.ceil(Math.max(u1, u2)); }
+        public int vMin() { return (int) Math.floor(Math.min(v1, v2)); }
+        public int vMax() { return (int) Math.ceil(Math.max(v1, v2)); }
 
         /** The point on this side at texture position (u, v). */
         public float[] at(float u, float v) {
-            float a = (u - u1) / (u2 - u1), b = (v - v1) / (v2 - v1);
+            // sides can start or end in the middle of a pixel
+            float a = Math.clamp((u - u1) / (u2 - u1), 0f, 1f), b = Math.clamp((v - v1) / (v2 - v1), 0f, 1f);
             float[] o = new float[3];
             for (int i = 0; i < 3; i++) o[i] = p[1][i] + a * (p[0][i] - p[1][i]) + b * (p[2][i] - p[1][i]);
             return o;
+        }
+
+        /** Looks at this side from the front. @return how near it is at (x, y), or NaN if it isn't there. Also gives the texture pixel. */
+        float hit(float x, float y, int[] uv) {
+            float e1x = p[0][0] - p[1][0], e1y = p[0][1] - p[1][1], e2x = p[2][0] - p[1][0], e2y = p[2][1] - p[1][1];
+            float det = e1x * e2y - e1y * e2x;
+            if (Math.abs(det) < 1e-4f) return Float.NaN;
+            float dx = x - p[1][0], dy = y - p[1][1];
+            float a = (dx * e2y - dy * e2x) / det, b = (e1x * dy - e1y * dx) / det;
+            if (a < 0 || a > 1 || b < 0 || b > 1) return Float.NaN;
+            uv[0] = Math.clamp((int) Math.floor(u1 + a * (u2 - u1)), uMin(), uMax() - 1);
+            uv[1] = Math.clamp((int) Math.floor(v1 + b * (v2 - v1)), vMin(), vMax() - 1);
+            return p[1][2] + a * (p[0][2] - p[1][2]) + b * (p[2][2] - p[1][2]);
+        }
+
+        Face inPiece(int piece) { return with(piece, 0); }
+
+        private Face with(int piece, float dx) {
+            float[][] moved = new float[4][];
+            for (int i = 0; i < 4; i++) moved[i] = new float[]{p[i][0] + dx, p[i][1], p[i][2]};
+            return new Face(moved, u1, v1, u2, v2, piece, shade, null, out);
         }
     }
 
@@ -70,6 +100,52 @@ public final class ShapeModel {
         if (PaintKeys.SHIELD.equals(key)) return shield();
         if (PaintKeys.isBedKey(key)) return bed();
         return null;
+    }
+
+    /** Texture positions that should be whole numbers often aren't quite. */
+    static float snap(float f) {
+        return Math.abs(f - Math.round(f)) < 0.02f ? Math.round(f) : f;
+    }
+
+    /** A side from its corners, which go round counterclockwise as seen from the outside. @return null if its texture isn't a straight rectangle */
+    static Face quad(float[][] p, float[][] uv) {
+        float u1 = Float.MAX_VALUE, v1 = Float.MAX_VALUE, u2 = -Float.MAX_VALUE, v2 = -Float.MAX_VALUE;
+        for (float[] c : uv) {
+            u1 = Math.min(u1, c[0]);
+            v1 = Math.min(v1, c[1]);
+            u2 = Math.max(u2, c[0]);
+            v2 = Math.max(v2, c[1]);
+        }
+        if (u2 - u1 < 0.01f || v2 - v1 < 0.01f) return null;
+        float[][] wanted = {{u2, v1}, {u1, v1}, {u1, v2}, {u2, v2}}, corners = new float[4][];
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < 4; j++)
+                if (Math.abs(uv[j][0] - wanted[i][0]) < 0.01f && Math.abs(uv[j][1] - wanted[i][1]) < 0.01f) corners[i] = p[j];
+        for (float[] c : corners) if (c == null) return null;
+        float[] out = normal(p);
+        return new Face(corners, u1, v1, u2, v2, 0, shadeOf(out), null, out);
+    }
+
+    /** Shaded like the game does: tops brightest, bottoms darkest. */
+    private static float shadeOf(float[] n) {
+        return n[1] > 0.5f ? 1f : n[1] < -0.5f ? 0.5f : Math.abs(n[2]) > 0.5f ? 0.8f : 0.6f;
+    }
+
+    /** One or more states of a block next to each other, painted on its six faces. */
+    static ShapeModel block(List<List<Face>> states) {
+        String[] names = new String[states.size()];
+        for (int i = 0; i < names.length; i++) names[i] = "Shape " + (i + 1);
+        ShapeModel m = new ShapeModel(3 * PaintKeys.SIZE, 2 * PaintKeys.SIZE, names);
+        for (int i = 0; i < names.length; i++)
+            for (Face f : states.get(i)) m.faces.add(f.with(i, 20f * i));
+        return m;
+    }
+
+    /** A mob, see MobShape. */
+    static ShapeModel mob(int texW, int texH, List<String> pieces, List<Face> faces) {
+        ShapeModel m = new ShapeModel(texW, texH, pieces.toArray(String[]::new));
+        m.faces.addAll(faces);
+        return m;
     }
 
     public static final int HELMET = 0, CHEST = 1, LEGS = 2, BOOTS = 3;
@@ -141,16 +217,13 @@ public final class ShapeModel {
                 for (int i = 0; i < 4; i++) pts[i] = toPx(mat, vs[i].x(), vs[i].y(), vs[i].z());
                 float u1 = vs[1].u() * texW, v1 = vs[1].v() * texH, u2 = vs[0].u() * texW, v2 = vs[2].v() * texH;
                 if (Math.abs(u2 - u1) < 0.01f || Math.abs(v2 - v1) < 0.01f) continue;
-                // shade like the game does: tops brightest, bottoms darkest
-                float[] n = normal(pts);
-                float shade = n[1] > 0.5f ? 1f : n[1] < -0.5f ? 0.5f : Math.abs(n[2]) > 0.5f ? 0.8f : 0.6f;
-                faces.add(new Face(pts, u1, v1, u2, v2, piece, shade, mid));
+                faces.add(new Face(pts, u1, v1, u2, v2, piece, shadeOf(normal(pts)), mid));
             }
         });
     }
 
     /** Model point (pixels) through the part's transform -> display space in pixels. */
-    private static float[] toPx(Matrix4f mat, float x, float y, float z) {
+    static float[] toPx(Matrix4f mat, float x, float y, float z) {
         var v = mat.transformPosition(x / 16f, y / 16f, z / 16f, new Vector3f());
         return new float[]{v.x * 16f, v.y * 16f, v.z * 16f};
     }

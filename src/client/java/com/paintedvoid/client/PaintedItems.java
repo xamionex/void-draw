@@ -27,7 +27,7 @@ public final class PaintedItems {
 
     /** @return quads to draw for this item, which are none if it isn't painted */
     public static synchronized ItemQuads quadsFor(Item item, ItemQuads original) {
-        if (!PaintFlag.painted(item)) return ItemQuads.EMPTY;
+        if (!PaintFlag.painted(item)) return PaintFlag.visible(item) ? original : ItemQuads.EMPTY;
         return CACHE.computeIfAbsent(original, k -> new IdentityHashMap<>()).computeIfAbsent(item, i -> {
             Identifier key = PaintKeys.of(i);
             if (key == null || !PaintSheet.contains(key)) return original;
@@ -38,8 +38,12 @@ public final class PaintedItems {
 
     private static List<BakedQuad> paint(Identifier key, List<BakedQuad> original, Material.Baked[] faces) {
         if (PaintKeys.isBedKey(key)) return BedShape.quads(original, BedShape.pieceOf(original), Direction.NORTH, faces);
-        if (faces.length > 1) return Retexture.quads(original, q -> faces[q.direction().ordinal()]);
         int[] px = ClientPaints.get(key);
+        if (faces.length > 1) {
+            // torches, flowers, doors etc. have a flat item
+            List<BakedQuad> icon = px == null ? null : ItemThickness.buildIcon(original, faces, BlockShape.of(key).icon(px));
+            return icon != null ? icon : Retexture.quads(original, q -> faces[q.direction().ordinal()]);
+        }
         List<BakedQuad> thick = px == null ? null : ItemThickness.build(original, faces[0], px);
         return thick != null ? thick : Retexture.quads(original, q -> faces[0]);
     }

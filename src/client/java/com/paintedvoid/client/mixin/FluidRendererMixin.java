@@ -17,6 +17,6 @@ public class FluidRendererMixin {
     @Inject(method = "tesselate", at = @At("HEAD"), cancellable = true)
     private void paintedvoid$hideFluid(BlockAndTintGetter level, BlockPos pos, FluidRenderer.Output output,
                                        BlockState blockState, FluidState fluidState, CallbackInfo ci) {
-        if (!PaintFlag.painted(fluidState.createLegacyBlock().getBlock())) ci.cancel();
+        if (!PaintFlag.visible(fluidState.createLegacyBlock().getBlock())) ci.cancel();
     }
 }

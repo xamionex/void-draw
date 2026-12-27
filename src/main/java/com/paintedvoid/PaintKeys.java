@@ -6,7 +6,10 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -84,9 +87,42 @@ public final class PaintKeys {
         return armor(eq.assetId().get());
     }
 
+    /** The largest side of a mob texture. Warden and sniffer textures are bigger than 64x64. */
+    public static final int MAX_MOB_SIDE = 256;
+    private static final String MOB = "mob/", BABY = "mob_baby/";
+
+    /**
+     * The key of a kind of mob. Babies have one of their own, because their textures are laid out differently.
+     * @return null for the ender dragon, which isn't drawn like other mobs
+     */
+    public static Identifier of(Mob mob) {
+        if (mob instanceof EnderDragon) return null;
+        Identifier id = EntityType.getKey(mob.getType());
+        return Identifier.fromNamespaceAndPath(id.getNamespace(), (mob.isBaby() ? BABY : MOB) + id.getPath());
+    }
+
+    public static boolean isMobKey(Identifier key) {
+        return key.getPath().startsWith(MOB) || isBabyKey(key);
+    }
+
+    public static boolean isBabyKey(Identifier key) {
+        return key.getPath().startsWith(BABY);
+    }
+
+    public static EntityType<?> mobType(Identifier key) {
+        String path = key.getPath().substring((isBabyKey(key) ? BABY : MOB).length());
+        return BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.fromNamespaceAndPath(key.getNamespace(), path));
+    }
+
+    /** Mob paintings are as large as the texture of the mob, which only clients know. All others have a fixed size. */
+    public static boolean isRightSize(Identifier key, int pixels, int width) {
+        if (!isMobKey(key)) return pixels == pixels(key);
+        return width > 0 && width <= MAX_MOB_SIDE && pixels > 0 && pixels % width == 0 && pixels / width <= MAX_MOB_SIDE;
+    }
+
     /** Blocks get one painting per face; items and fluids get a single painting. */
     public static int faces(Identifier key) {
-        if (isShapeKey(key)) return 1;
+        if (isShapeKey(key) || isMobKey(key)) return 1;
         if (isItemKey(key)) return 1;
         if (isLiquid(key)) return 1;
         return 6;
@@ -166,6 +202,10 @@ public final class PaintKeys {
             for (String w : key.getPath().substring(6).split("_"))
                 if (!w.isEmpty()) b.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1)).append(' ');
             return Component.literal(b + "Armour (worn)");
+        }
+        if (isMobKey(key)) {
+            Component name = mobType(key).getDescription();
+            return isBabyKey(key) ? Component.literal("Baby ").append(name) : name;
         }
         if (isItemKey(key)) {
             Identifier itemId = Identifier.fromNamespaceAndPath(key.getNamespace(), key.getPath().substring(5));

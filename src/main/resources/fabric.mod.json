@@ -10,7 +10,8 @@
   "environment": "*",
   "entrypoints": {
     "main": ["com.paintedvoid.PaintedVoid"],
-    "client": ["com.paintedvoid.client.PaintedVoidClient"]
+    "client": ["com.paintedvoid.client.PaintedVoidClient"],
+    "modmenu": ["com.paintedvoid.client.ModMenuIntegration"]
   },
   "mixins": [
     "paintedvoid.mixins.json",
@@ -21,6 +22,9 @@
     "minecraft": "~26.4.1",
     "java": ">=25",
     "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
   },
   "breaks": {
     "sodium": ">=0.10.0-"

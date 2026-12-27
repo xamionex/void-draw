@@ -1,4 +1,19 @@
 {
   "key.category.paintedvoid.void_draw": "Void Draw",
-  "key.paintedvoid.repaint": "Re-paint Held Item or Block"
+  "key.paintedvoid.repaint": "Re-paint Mob, Held Item or Block",
+  "key.paintedvoid.world_options": "World Options",
+  "options.paintedvoid.title": "Void Draw Options",
+  "options.paintedvoid.everyone": "These apply to everyone in this world.",
+  "options.paintedvoid.no_world": "Join a world to change its options.",
+  "options.paintedvoid.host_only": "Only the host and operators can change these.",
+  "options.paintedvoid.invulnerable_while_drawing": "Invulnerable While Drawing",
+  "options.paintedvoid.invulnerable_while_drawing.description": "Players can't be hurt while they have the painter open. The void still kills them.",
+  "options.paintedvoid.draw_mobs": "Must Draw Mobs",
+  "options.paintedvoid.draw_mobs.description": "The painter opens when a player and a mob hurt each other, and the first time a player looks at a mob up close. Mobs hold still while they are drawn.",
+  "options.paintedvoid.invulnerable_mobs": "Mobs Invulnerable While Drawn",
+  "options.paintedvoid.invulnerable_mobs.description": "Nobody can hurt a mob while someone is drawing it.",
+  "options.paintedvoid.hide_unpainted_blocks": "Hide Unpainted Blocks",
+  "options.paintedvoid.hide_unpainted_blocks.description": "Blocks look like the sky until someone paints them, and items, liquids and armour are invisible. When off, they have their normal look.",
+  "options.paintedvoid.hide_unpainted_mobs": "Hide Unpainted Mobs",
+  "options.paintedvoid.hide_unpainted_mobs.description": "Mobs look like the sky until someone paints them. When off, they have their normal look. Only matters when mobs must be drawn."
 }

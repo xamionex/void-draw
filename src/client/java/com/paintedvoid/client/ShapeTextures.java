@@ -39,24 +39,48 @@ public final class ShapeTextures {
         return texture(key, "full", px -> px);
     }
 
+    /** The painting of a mob, or null if it isn't painted. */
+    public static Identifier mob(Identifier key) {
+        return ClientPaints.get(key) == null ? null : texture(key, "mob", ClientPaints.width(key), px -> px);
+    }
+
     private static int[] region(int[] px, int v0, int h) {
         return Arrays.copyOfRange(px, v0 * W, (v0 + h) * W);
     }
 
-    private static synchronized Identifier texture(Identifier key, String part, UnaryOperator<int[]> pixels) {
+    private static Identifier texture(Identifier key, String part, UnaryOperator<int[]> pixels) {
         int[] px = ClientPaints.get(key);
-        if (px == null || px.length != PaintKeys.MAX_PIXELS) return null;
-        Identifier id = Identifier.fromNamespaceAndPath(PaintedVoid.MOD_ID, "shape/" + key.getNamespace() + "/" + key.getPath() + "_" + part);
+        return px == null || px.length != PaintKeys.MAX_PIXELS ? null : texture(key, part, W, pixels);
+    }
+
+    private static synchronized Identifier texture(Identifier key, String part, int width, UnaryOperator<int[]> pixels) {
+        int[] px = ClientPaints.get(key);
+        Identifier id = id(key, part);
         TEXTURES.computeIfAbsent(id, k -> {
             int[] out = pixels.apply(px);
-            try (NativeImage img = new NativeImage(W, out.length / W, false)) {
-                for (int i = 0; i < out.length; i++) img.setPixel(i % W, i / W, out[i]);
+            try (NativeImage img = new NativeImage(width, out.length / width, false)) {
+                for (int i = 0; i < out.length; i++) img.setPixel(i % width, i / width, out[i]);
                 TextureResources texture = TextureResources.from2dImage(id::toString, img);
                 Minecraft.getInstance().getTextureManager().registerProvider(id, new ExternalTextureProvider(texture));
                 return texture;
             }
         });
         return id;
+    }
+
+    private static Identifier id(Identifier key, String part) {
+        return Identifier.fromNamespaceAndPath(PaintedVoid.MOD_ID, "shape/" + key.getNamespace() + "/" + key.getPath() + "/" + part);
+    }
+
+    /** The painting changed, so its textures have to be made again. */
+    static synchronized void forget(Identifier key) {
+        for (String part : new String[]{"leggings", "outer", "baby", "full", "mob"}) {
+            Identifier id = id(key, part);
+            TextureResources texture = TEXTURES.remove(id);
+            if (texture == null) continue;
+            Minecraft.getInstance().getTextureManager().release(id);
+            texture.close();
+        }
     }
 
     public static synchronized void clear() {

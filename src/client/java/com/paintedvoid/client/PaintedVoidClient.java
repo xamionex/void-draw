@@ -2,6 +2,7 @@ package com.paintedvoid.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.paintedvoid.PaintKeys;
+import com.paintedvoid.PaintOption;
 import com.paintedvoid.PaintedVoid;
 import com.paintedvoid.net.Payloads;
 import net.fabricmc.api.ClientModInitializer;
@@ -13,6 +14,7 @@ import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.render.fluid.v1.FluidRenderingRegistry;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.core.registries.BuiltInClientRegistries;
@@ -21,6 +23,7 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -28,8 +31,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
@@ -37,6 +43,10 @@ public class PaintedVoidClient implements ClientModInitializer {
     /** After all other mods that change models, because things like connected textures have to work on the normal ones. */
     private static final Identifier PAINT_PHASE = Identifier.fromNamespaceAndPath(PaintedVoid.MOD_ID, "paint");
     private static KeyMapping repaintKey;
+    /** Null with Mod Menu, which has a button for the options (see ModMenuIntegration). */
+    private static KeyMapping optionsKey;
+    /** Kinds of mobs that opened the painter once already, so looking at them doesn't any more. */
+    private static final Set<Identifier> seenMobs = new HashSet<>();
 
     @Override
     public void onInitializeClient() {
@@ -44,6 +54,10 @@ public class PaintedVoidClient implements ClientModInitializer {
         repaintKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.paintedvoid.repaint", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, category),
                 KeyMappingContext.IN_GAME);
+        if (!FabricLoader.getInstance().isModLoaded("modmenu"))
+            optionsKey = KeyMappingHelper.registerKeyMapping(
+                    new KeyMapping("key.paintedvoid.world_options", InputConstants.Type.KEYBOARD, InputConstants.KEY_J, category),
+                    KeyMappingContext.IN_GAME);
 
         Registry.register(BuiltInClientRegistries.SPRITE_SOURCE_TYPE,
                 Identifier.fromNamespaceAndPath(PaintedVoid.MOD_ID, "paintings"), PaintSpriteSource.CODEC);
@@ -66,23 +80,62 @@ public class PaintedVoidClient implements ClientModInitializer {
         registerLiquid(Fluids.LAVA, Blocks.LAVA);
 
         ClientPlayNetworking.registerGlobalReceiver(Payloads.SyncPaint.ID,
-                (p, ctx) -> ClientPaints.accept(p.key(), p.pixels(), p.painter()));
+                (p, ctx) -> ClientPaints.accept(p.key(), p.width(), p.pixels(), p.painter()));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.Options.ID, (p, ctx) -> ClientOptions.accept(p));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.OpenPainter.ID,
-                (p, ctx) -> ctx.client().gui.setScreen(new PaintScreen(p.key())));
+                (p, ctx) -> openPainter(ctx.client(), p.key(), p.entity()));
 
         // when joining instead of leaving, because the game drops everything that's scheduled while it leaves a world
-        ClientPlayConnectionEvents.INIT.register((handler, client) -> ClientPaints.clear());
+        ClientPlayConnectionEvents.INIT.register((handler, client) -> {
+            ClientPaints.clear();
+            seenMobs.clear();
+        });
         ClientTickEvents.END_CLIENT_TICK.register(PaintedVoidClient::tick);
     }
 
     private static void tick(Minecraft client) {
         ClientPaints.tick(client);
         while (repaintKey.consumeClick()) requestRepaint(client);
+        while (optionsKey != null && optionsKey.consumeClick()) client.gui.setScreen(new OptionsScreen(null));
+        lookAtMob(client);
     }
 
-    /** The keybind re-paints what you hold, or the block you are looking at when your hand is empty. */
+    private static void openPainter(Minecraft client, Identifier key, int entity) {
+        MobShape.Result mob = null;
+        if (PaintKeys.isMobKey(key)) {
+            seenMobs.add(key);
+            mob = MobShape.of(key, entity);
+            if (mob == null) {
+                ClientPlayNetworking.send(new Payloads.CancelPaint(key, true));
+                return;
+            }
+        }
+        client.gui.setScreen(new PaintScreen(key, mob));
+    }
+
+    /** The mob under the crosshair, if mobs are drawn at all. */
+    private static Mob targetedMob(Minecraft client) {
+        return ClientOptions.is(PaintOption.DRAW_MOBS) && client.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof Mob mob
+                && ClientPlayNetworking.canSend(Payloads.PaintMob.ID) ? mob : null;
+    }
+
+    /** The first time you look at a kind of mob that nobody has painted yet, the painter opens on its own. */
+    private static void lookAtMob(Minecraft client) {
+        if (client.player == null || client.player.isSpectator() || client.gui.screen() != null) return;
+        Mob mob = targetedMob(client);
+        Identifier key = mob == null ? null : PaintKeys.of(mob);
+        if (key == null || ClientPaints.get(key) != null || !seenMobs.add(key)) return;
+        ClientPlayNetworking.send(new Payloads.PaintMob(mob.getId(), true));
+    }
+
+    /** The keybind re-paints the mob you are looking at, what you hold, or the block you are looking at when your hand is empty. */
     private static void requestRepaint(Minecraft client) {
         if (client.player == null || client.level == null) return;
+        Mob mob = targetedMob(client);
+        if (mob != null) {
+            ClientPlayNetworking.send(new Payloads.PaintMob(mob.getId(), false));
+            return;
+        }
         Identifier key = null;
         ItemStack held = client.player.getMainHandItem();
         if (!held.isEmpty()) {

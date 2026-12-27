@@ -4,6 +4,7 @@
   "package": "com.paintedvoid.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
+    "ServerLevelMixin",
     "ServerPlayerGameModeMixin"
   ],
   "injectors": {

@@ -1,0 +1,232 @@
+package com.paintedvoid.client;
+
+import com.paintedvoid.PaintKeys;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import org.joml.Vector3fc;
+
+import java.util.*;
+
+/**
+ * Works out from the model of a block how it's best painted.
+ * However it's painted, the painting always has the same six faces, and this tells which pixels of those end up on the block.
+ */
+public final class BlockShape {
+    public enum Kind {
+        /** A full cube, or something without a normal model: six whole faces. */
+        CUBE,
+        /** Planes with the same texture on all of them, like flowers, crops and rails: one canvas for everything. */
+        FLAT,
+        /** Small things like torches and lanterns: painted straight onto the 3D shape. */
+        SOLID,
+        /** Uses most of each face, but not all of it, like stairs and walls: six faces with the unused pixels marked. */
+        PARTIAL
+    }
+
+    private static final int N = PaintKeys.SIZE, P = PaintKeys.PIXELS, TOTAL = 6 * P;
+    /** With more used pixels than this, separate faces are easier to paint than the 3D shape. */
+    private static final int MANY_PIXELS = 900;
+    /** How many different states can be next to each other in the 3D view. */
+    private static final int MAX_PIECES = 4;
+    private static final Map<Identifier, BlockShape> CACHE = new HashMap<>();
+
+    public final Kind kind;
+    /** What the block looks like, or null for cubes. Its texture is laid out like PaintKeys.toImage. */
+    public final ShapeModel model;
+    /** The pixels that show in any state of the block, in the order of the painting. */
+    private final BitSet used;
+    /** A face that is really used. */
+    public final int mainFace;
+
+    private BlockShape(Kind kind, ShapeModel model, BitSet used, int mainFace) {
+        this.kind = kind;
+        this.model = model;
+        this.used = used;
+        this.mainFace = mainFace;
+    }
+
+    /** Only for blocks with six faces. */
+    public static synchronized BlockShape of(Identifier key) {
+        BlockShape shape = CACHE.get(key);
+        if (shape == null) CACHE.put(key, shape = create(BuiltInRegistries.BLOCK.getValue(key)));
+        return shape;
+    }
+
+    /** Models can change when resources are loaded. */
+    static synchronized void clearCache() { CACHE.clear(); }
+
+    public boolean uses(int face, int x, int y) {
+        int pixel = y * N + x;
+        if (kind == Kind.CUBE) return true;
+        if (kind != Kind.FLAT) return used.get(face * P + pixel);
+        for (int f = 0; f < 6; f++) if (used.get(f * P + pixel)) return true;
+        return false;
+    }
+
+    /** One side of a model, with the pixels of the painting that are on it. */
+    private record Side(BakedQuad quad, int face, float[][] uv) {}
+
+    private static BlockShape create(Block block) {
+        BitSet all = new BitSet(TOTAL);
+        all.set(0, TOTAL);
+        BlockShape cube = new BlockShape(Kind.CUBE, null, all, 1);
+        List<Side> main = sides(displayState(block));
+        if (main.isEmpty() || isCube(main)) return cube;
+
+        BitSet mainPixels = pixels(main);
+        Map<BitSet, List<Side>> looks = new LinkedHashMap<>();
+        looks.put(mainPixels, main);
+        for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+            List<Side> sides = sides(state);
+            looks.putIfAbsent(pixels(sides), sides);
+        }
+        BitSet used = new BitSet(TOTAL);
+        looks.keySet().forEach(used::or);
+        if (isFlat(main)) return new BlockShape(Kind.FLAT, ShapeModel.block(List.of(faces(main))), used, main.getFirst().face);
+
+        // find the fewest states that show everything there is to paint, for example a standing and a hanging lantern
+        BitSet missing = (BitSet) used.clone();
+        List<List<ShapeModel.Face>> pieces = new ArrayList<>();
+        while (!missing.isEmpty() && pieces.size() <= MAX_PIECES) {
+            BitSet best = null;
+            int most = 0;
+            for (BitSet look : looks.keySet()) {
+                BitSet shows = (BitSet) look.clone();
+                shows.and(missing);
+                if (shows.cardinality() <= most) continue;
+                most = shows.cardinality();
+                best = look;
+            }
+            missing.andNot(best);
+            pieces.add(faces(looks.get(best)));
+        }
+        if (used.cardinality() > MANY_PIXELS || pieces.size() > MAX_PIECES)
+            return new BlockShape(Kind.PARTIAL, ShapeModel.block(List.of(faces(main))), used, largestFace(used));
+        return new BlockShape(Kind.SOLID, ShapeModel.block(pieces), used, main.getFirst().face);
+    }
+
+    /** The face with the most to paint, which for doors isn't the top. */
+    private static int largestFace(BitSet used) {
+        int best = Direction.UP.ordinal();
+        for (int f = 0; f < 6; f++)
+            if (used.get(f * P, (f + 1) * P).cardinality() > used.get(best * P, (best + 1) * P).cardinality()) best = f;
+        return best;
+    }
+
+    /** The state that the painter shows: the default one, or a fully grown crop. */
+    static BlockState displayState(Block block) {
+        if (block instanceof CropBlock crop) return crop.getStateForAge(crop.getMaxAge());
+        BlockState state = block.defaultBlockState();
+        if (!sides(state).isEmpty()) return state;
+        for (BlockState other : block.getStateDefinition().getPossibleStates()) if (!sides(other).isEmpty()) return other;
+        return state;
+    }
+
+    private static List<Side> sides(BlockState state) {
+        PaintedBlockModel model = PaintedBlockModel.of(state);
+        if (model == null) return List.of();
+        List<Side> out = new ArrayList<>();
+        for (var part : PaintedBlockModel.unpaintedParts(state))
+            for (BakedQuad q : PaintedBlockModel.allQuads(part)) {
+                float[][] uv = Retexture.uv(q);
+                for (float[] c : uv) for (int i = 0; i < 2; i++) c[i] = ShapeModel.snap(Math.clamp(c[i], 0f, 1f) * N);
+                out.add(new Side(q, model.faceIndex(q), uv));
+            }
+        return out;
+    }
+
+    private static BitSet pixels(List<Side> sides) {
+        BitSet out = new BitSet(TOTAL);
+        for (Side s : sides) {
+            float u1 = N, v1 = N, u2 = 0, v2 = 0;
+            for (float[] c : s.uv) {
+                u1 = Math.min(u1, c[0]);
+                v1 = Math.min(v1, c[1]);
+                u2 = Math.max(u2, c[0]);
+                v2 = Math.max(v2, c[1]);
+            }
+            for (int y = (int) Math.floor(v1); y < Math.ceil(v2); y++)
+                for (int x = (int) Math.floor(u1); x < Math.ceil(u2); x++) out.set(s.face * P + y * N + x);
+        }
+        return out;
+    }
+
+    /** Does the model fill all six sides of its block space? */
+    private static boolean isCube(List<Side> sides) {
+        List<Side> outside = new ArrayList<>();
+        for (Side s : sides) {
+            Direction d = s.quad.direction();
+            float at = d.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
+            boolean onEdge = true;
+            for (int i = 0; i < 4; i++) onEdge &= Math.abs(s.quad.position(i).get(d.getAxis().ordinal()) - at) < 0.001f;
+            if (onEdge) outside.add(s);
+        }
+        return pixels(outside).cardinality() == TOTAL;
+    }
+
+    /** Is every side the back of another one, all with the same texture? */
+    private static boolean isFlat(List<Side> sides) {
+        Set<TextureAtlasSprite> textures = new HashSet<>();
+        Map<Set<List<Integer>>, Integer> planes = new HashMap<>();
+        for (Side s : sides) {
+            textures.add(s.quad.materialInfo().sprite());
+            Set<List<Integer>> corners = new HashSet<>();
+            for (int i = 0; i < 4; i++) {
+                Vector3fc p = s.quad.position(i);
+                corners.add(List.of(Math.round(p.x() * 1000), Math.round(p.y() * 1000), Math.round(p.z() * 1000)));
+            }
+            planes.merge(corners, 1, Integer::sum);
+        }
+        return textures.size() == 1 && planes.values().stream().allMatch(n -> n > 1);
+    }
+
+    private static List<ShapeModel.Face> faces(List<Side> sides) {
+        List<ShapeModel.Face> out = new ArrayList<>();
+        for (Side s : sides) {
+            float[][] corners = new float[4][], uv = new float[4][];
+            for (int i = 0; i < 4; i++) {
+                Vector3fc p = s.quad.position(i);
+                corners[i] = new float[]{p.x() * 16 - 8, p.y() * 16 - 8, p.z() * 16 - 8};
+                uv[i] = new float[]{s.uv[i][0] + PaintKeys.tileX(s.face), s.uv[i][1] + PaintKeys.tileY(s.face)};
+            }
+            ShapeModel.Face f = ShapeModel.quad(corners, uv);
+            if (f != null) out.add(f);
+        }
+        return out;
+    }
+
+    /**
+     * What the block looks like from the south, for the icon of blocks whose item is flat.
+     * @return for each pixel of the icon which pixel of the painting it shows, or -1
+     */
+    int[] icon(int[] px) {
+        int[] out = new int[P];
+        Arrays.fill(out, -1);
+        if (kind == Kind.CUBE || kind == Kind.FLAT) {
+            int face = kind == Kind.FLAT ? mainFace : Direction.SOUTH.ordinal();
+            for (int i = 0; i < P; i++) if (px[face * P + i] >>> 24 != 0) out[i] = face * P + i;
+            return out;
+        }
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++) {
+                float nearest = Float.NEGATIVE_INFINITY;
+                for (ShapeModel.Face f : model.faces) {
+                    if (f.piece != 0 || f.out[2] < 0.3f) continue;
+                    int[] uv = new int[2];
+                    float depth = f.hit(x - 7.5f, 7.5f - y, uv);
+                    if (Float.isNaN(depth) || depth <= nearest) continue;
+                    int face = uv[1] / N * 3 + uv[0] / N, pixel = face * P + uv[1] % N * N + uv[0] % N;
+                    if (px[pixel] >>> 24 == 0) continue;
+                    nearest = depth;
+                    out[y * N + x] = pixel;
+                }
+            }
+        return out;
+    }
+}

@@ -14,6 +14,6 @@ import org.spongepowered.asm.mixin.injection.At;
 public class ChunkBuilderMeshingTaskMixin {
     @WrapOperation(method = "execute", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/material/FluidState;isEmpty()Z"))
     private boolean paintedvoid$hideFluid(FluidState state, Operation<Boolean> original) {
-        return original.call(state) || !PaintFlag.painted(state.createLegacyBlock().getBlock());
+        return original.call(state) || !PaintFlag.visible(state.createLegacyBlock().getBlock());
     }
 }

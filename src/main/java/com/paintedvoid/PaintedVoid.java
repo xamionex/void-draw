@@ -1,17 +1,25 @@
 package com.paintedvoid;
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.paintedvoid.net.Payloads;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.BooleanArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,7 +34,10 @@ public class PaintedVoid implements ModInitializer {
     public void onInitialize() {
         PayloadTypeRegistry.clientboundPlay().register(Payloads.OpenPainter.ID, Payloads.OpenPainter.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Payloads.SyncPaint.ID, Payloads.SyncPaint.CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(Payloads.SubmitPaint.ID, Payloads.SubmitPaint.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(Payloads.Options.ID, Payloads.Options.CODEC);
+        PayloadTypeRegistry.serverboundPlay().registerLarge(Payloads.SubmitPaint.ID, Payloads.SubmitPaint.CODEC, Payloads.MAX_BYTES);
+        PayloadTypeRegistry.serverboundPlay().register(Payloads.PaintMob.ID, Payloads.PaintMob.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(Payloads.SetOption.ID, Payloads.SetOption.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.Repaint.ID, Payloads.Repaint.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.CancelPaint.ID, Payloads.CancelPaint.CODEC);
 
@@ -45,6 +56,12 @@ public class PaintedVoid implements ModInitializer {
             if (player instanceof ServerPlayer sp) onBlockBroken(sp, state);
         });
 
+        AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) -> {
+            if (paintServer != null && player instanceof ServerPlayer sp) paintServer.onAttack(sp, entity);
+            return InteractionResult.PASS;
+        });
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> paintServer == null || paintServer.onDamage(entity, source));
+
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             if (paintServer == null) return;
             if (server.getTickCount() % 20 == 0) paintServer.scanInventories();
@@ -53,23 +70,59 @@ public class PaintedVoid implements ModInitializer {
         });
 
         ServerPlayNetworking.registerGlobalReceiver(Payloads.SubmitPaint.ID, (payload, ctx) -> {
-            if (paintServer != null) paintServer.onSubmit(ctx.player(), payload.key(), payload.pixels());
+            if (paintServer != null) paintServer.onSubmit(ctx.player(), payload.key(), payload.width(), payload.pixels());
         });
         ServerPlayNetworking.registerGlobalReceiver(Payloads.Repaint.ID, (payload, ctx) -> {
             if (paintServer != null) paintServer.onRepaint(ctx.player(), payload.key());
         });
         ServerPlayNetworking.registerGlobalReceiver(Payloads.CancelPaint.ID, (payload, ctx) -> {
-            if (paintServer != null) paintServer.onCancel(ctx.player(), payload.key());
+            if (paintServer != null) paintServer.onCancel(ctx.player(), payload.key(), payload.impossible());
+        });
+        ServerPlayNetworking.registerGlobalReceiver(Payloads.PaintMob.ID, (payload, ctx) -> {
+            if (paintServer != null) paintServer.onPaintMob(ctx.player(), payload.entity(), payload.automatic());
+        });
+        ServerPlayNetworking.registerGlobalReceiver(Payloads.SetOption.ID, (payload, ctx) -> {
+            if (paintServer != null && paintServer.canChangeOptions(ctx.player())) paintServer.setOption(payload.option(), payload.value());
         });
 
-        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, env) ->
-                dispatcher.register(Commands.literal("paintedvoid").executes(ctx -> {
-                    if (paintServer == null) return 0;
-                    int n = paintServer.count(), t = paintServer.total();
-                    ctx.getSource().sendSuccess(() -> Component.literal("Painted " + n + " / " + t
-                            + " things so far (" + (100 * n / Math.max(1, t)) + "%)"), false);
-                    return n;
-                })));
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, env) -> dispatcher.register(command()));
+    }
+
+    /** /paintedvoid shows the progress, /paintedvoid option shows or changes an option. */
+    private static LiteralArgumentBuilder<CommandSourceStack> command() {
+        var option = Commands.literal("option");
+        for (PaintOption o : PaintOption.values()) {
+            option.then(Commands.literal(o.id()).executes(ctx -> {
+                if (paintServer == null) return 0;
+                boolean on = paintServer.is(o);
+                ctx.getSource().sendSuccess(() -> Component.literal(o.id() + " is " + (on ? "on" : "off")), false);
+                return on ? 1 : 0;
+            }).then(Commands.argument("value", BooleanArgument.bool()).executes(ctx -> {
+                if (paintServer == null) return 0;
+                // not in requires(), which can't check for the host of a world without cheats
+                ServerPlayer player = ctx.getSource().getPlayer();
+                if (player != null ? !paintServer.canChangeOptions(player) : !ctx.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
+                    ctx.getSource().sendFailure(Component.literal("Only the host and operators can change these."));
+                    return 0;
+                }
+                boolean on = BooleanArgument.getBool(ctx, "value");
+                paintServer.setOption(o, on);
+                ctx.getSource().sendSuccess(() -> Component.literal(o.id() + " is now " + (on ? "on" : "off")), true);
+                return 1;
+            })));
+        }
+        return Commands.literal("paintedvoid").executes(ctx -> {
+            if (paintServer == null) return 0;
+            int n = paintServer.count(), t = paintServer.total(), mobs = paintServer.mobCount();
+            ctx.getSource().sendSuccess(() -> Component.literal("Painted " + n + " / " + t + " things so far (" + (100 * n / Math.max(1, t)) + "%)"
+                    + (mobs > 0 ? " and " + mobs + " kinds of mobs" : "")), false);
+            return n;
+        }).then(option);
+    }
+
+    /** Mobs that are being painted hold still (see ServerLevelMixin). */
+    public static boolean isPosing(Entity entity) {
+        return paintServer != null && paintServer.isPosing(entity);
     }
 
     /** A player broke a block. There isn't an event for all of them, see ServerPlayerGameModeMixin. */

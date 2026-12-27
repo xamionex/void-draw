@@ -59,6 +59,11 @@ public final class PaintedBlockModel implements BlockStateModel {
         return unpaintedParts(BuiltInRegistries.BLOCK.getValue(key).defaultBlockState());
     }
 
+    /** The model of a state, or null if another mod replaced it. */
+    static @Nullable PaintedBlockModel of(BlockState state) {
+        return Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state) instanceof PaintedBlockModel m ? m : null;
+    }
+
     static List<BlockStateModelPart> unpaintedParts(BlockState state) {
         BlockStateModel m = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state);
         if (m instanceof PaintedBlockModel pm) m = pm.wrapped;
@@ -91,12 +96,15 @@ public final class PaintedBlockModel implements BlockStateModel {
      * its painted top on the end, and a furnace's painted front turns with the furnace.
      */
     private Material.Baked faceOf(BakedQuad q) {
-        if (paint.length == 1) return paint[0];
+        return paint.length == 1 ? paint[0] : paint[faceIndex(q)];
+    }
+
+    int faceIndex(BakedQuad q) {
         Direction d = q.direction();
         EnumSet<Direction> set = defaultFaces().get(q.materialInfo().sprite());
-        if (set == null || set.isEmpty() || set.contains(d)) return paint[d.ordinal()];
-        for (Direction o : set) if (o.getAxisDirection() == d.getAxisDirection()) return paint[o.ordinal()];
-        return paint[set.iterator().next().ordinal()];
+        if (set == null || set.isEmpty() || set.contains(d)) return d.ordinal();
+        for (Direction o : set) if (o.getAxisDirection() == d.getAxisDirection()) return o.ordinal();
+        return set.iterator().next().ordinal();
     }
 
     private List<BakedQuad> paintQuads(List<BakedQuad> quads) {
@@ -107,7 +115,10 @@ public final class PaintedBlockModel implements BlockStateModel {
     /** Clear blocks have no parts: outside of chunks (carried, falling, pushed by a piston...) they're invisible. */
     @Override
     public void collectParts(RandomSource random, List<BlockStateModelPart> out) {
-        if (!PaintFlag.painted(block)) return;
+        if (!PaintFlag.painted(block)) {
+            if (PaintFlag.visible(block)) wrapped.collectParts(random, out);
+            return;
+        }
         int start = out.size();
         wrapped.collectParts(random, out);
         for (int i = start; i < out.size(); i++) {
@@ -126,6 +137,12 @@ public final class PaintedBlockModel implements BlockStateModel {
                           Predicate<@Nullable Direction> cullTest) {
         boolean inChunk = level != BlockAndTintGetter.EMPTY && !(level instanceof MovingBlockRenderState);
         if (!PaintFlag.painted(block)) {
+            if (PaintFlag.visible(block)) {
+                if (inChunk) emitter.pushTransform(NOT_SOLID);
+                wrapped.emitQuads(emitter, level, pos, state, random, cullTest);
+                if (inChunk) emitter.popTransform();
+                return;
+            }
             if (!inChunk) return;
             // Clear block: keep its normal shape. It's drawn in the "solid" layer, which only blocks
             // the view (see SkyBlocks), so you see the sky through it and nothing behind it.
@@ -153,9 +170,16 @@ public final class PaintedBlockModel implements BlockStateModel {
         return true;
     };
 
+    /** Nothing shows in the "solid" layer, so blocks with their normal look have to stay out of it. */
+    private static final QuadTransform NOT_SOLID = q -> {
+        if (q.chunkLayer() == ChunkSectionLayer.SOLID) q.chunkLayer(ChunkSectionLayer.CUTOUT);
+        return true;
+    };
+
     @Override
     public Material.Baked particleMaterial() {
-        return PaintFlag.painted(block) ? particle(wrapped.particleMaterial()) : blank;
+        if (!PaintFlag.painted(block)) return PaintFlag.visible(block) ? wrapped.particleMaterial() : blank;
+        return particle(wrapped.particleMaterial());
     }
 
     /** The painted face that breaking particles come from: the one with the same texture as the normal particles. */
@@ -169,6 +193,7 @@ public final class PaintedBlockModel implements BlockStateModel {
 
     @Override
     public int materialFlags() {
+        if (!PaintFlag.painted(block) && PaintFlag.visible(block)) return wrapped.materialFlags();
         return wrapped.materialFlags() & BakedQuad.FLAG_TRANSLUCENT; // paintings are never animated
     }
 

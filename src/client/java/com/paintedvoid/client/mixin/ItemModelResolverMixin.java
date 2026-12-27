@@ -18,5 +18,6 @@ public class ItemModelResolverMixin {
     @Inject(method = "appendItemLayers", at = @At("HEAD"))
     private void paintedvoid$identify(CallbackInfo ci, @Local(argsOnly = true) ItemStackRenderState output, @Local(argsOnly = true) ItemStack stack) {
         if (PaintFlag.painted(stack.getItem())) output.appendModelIdentityElement(ClientPaints.get(PaintKeys.of(stack.getItem())));
+        else output.appendModelIdentityElement(PaintFlag.visible(stack.getItem()));
     }
 }

@@ -8,11 +8,19 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.Vec3;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -43,11 +51,68 @@ public final class PaintServer {
     /** Liquids a player skipped while standing in them: asks again once they've got out and back in. */
     private final Map<UUID, Set<Identifier>> skippedLiquids = new HashMap<>();
     private Set<Identifier> validKeys;
+    /** How wide the paintings of mobs are. */
+    private final Map<Identifier, Integer> mobWidths = new HashMap<>();
+    private final EnumSet<PaintOption> options = EnumSet.noneOf(PaintOption.class);
+    /** The mob that made the painter open, or will once it's next in the queue. */
+    private final Map<UUID, Map<Identifier, Mob>> models = new HashMap<>();
+    /** Mobs that hold still because someone is painting them. */
+    private final Map<UUID, Model> posing = new HashMap<>();
+    /** Mobs that a player's game can't show in the painter, for example because another mod draws them in its own way. */
+    private final Map<UUID, Set<Identifier>> impossible = new HashMap<>();
+
+    /** @param movement how the mob was moving before, because others can push it around while it holds still */
+    private record Model(Mob mob, Vec3 movement) {}
 
     public PaintServer(MinecraftServer server) {
         this.server = server;
         this.dir = server.getWorldPath(LevelResource.ROOT).resolve("paintedvoid");
+        loadOptions();
         load();
+    }
+
+    // ---------------------------------------------------------------- options
+
+    private void loadOptions() {
+        Properties saved = new Properties();
+        Path file = dir.resolve("options.properties");
+        if (Files.exists(file)) {
+            try (var in = Files.newBufferedReader(file)) {
+                saved.load(in);
+            } catch (IOException | IllegalArgumentException e) {
+                PaintedVoid.LOGGER.warn("Could not read {}", file, e);
+            }
+        }
+        for (PaintOption o : PaintOption.values())
+            if (Boolean.parseBoolean(saved.getProperty(o.id(), String.valueOf(o.byDefault)))) options.add(o);
+    }
+
+    public boolean is(PaintOption option) { return options.contains(option); }
+
+    public void setOption(PaintOption option, boolean value) {
+        if (is(option) == value) return;
+        if (value) options.add(option);
+        else options.remove(option);
+        Properties saved = new Properties();
+        for (PaintOption o : PaintOption.values()) saved.setProperty(o.id(), String.valueOf(is(o)));
+        try {
+            Files.createDirectories(dir);
+            try (var out = Files.newBufferedWriter(dir.resolve("options.properties"))) {
+                saved.store(out, "Void Draw options of this world");
+            }
+        } catch (IOException e) {
+            PaintedVoid.LOGGER.error("Could not save the options", e);
+        }
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) sendOptions(p);
+    }
+
+    /** Only the host of a world and operators can change the options. */
+    public boolean canChangeOptions(ServerPlayer player) {
+        return server.isSingleplayerOwner(player.nameAndId()) || player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
+    }
+
+    public void sendOptions(ServerPlayer player) {
+        if (hasMod(player)) ServerPlayNetworking.send(player, new Payloads.Options(EnumSet.copyOf(options), canChangeOptions(player)));
     }
 
     // ---------------------------------------------------------------- storage
@@ -79,6 +144,13 @@ public final class PaintServer {
                 try {
                     BufferedImage img = ImageIO.read(p.toFile());
                     if (img == null) continue;
+                    if (PaintKeys.isMobKey(key)) {
+                        int mw = img.getWidth(), mh = img.getHeight();
+                        if (!PaintKeys.isRightSize(key, mw * mh, mw)) continue;
+                        paints.put(key, img.getRGB(0, 0, mw, mh, null, 0, mw));
+                        mobWidths.put(key, mw);
+                        continue;
+                    }
                     int w = PaintKeys.imageWidth(key), h = PaintKeys.imageHeight(key);
                     int[] px;
                     if (img.getWidth() == w && img.getHeight() == h) {
@@ -119,9 +191,10 @@ public final class PaintServer {
     private void save(Identifier key, int[] px, String painter) {
         try {
             Files.createDirectories(dir);
-            int w = PaintKeys.imageWidth(key), h = PaintKeys.imageHeight(key);
+            boolean mob = PaintKeys.isMobKey(key);
+            int w = mob ? mobWidths.get(key) : PaintKeys.imageWidth(key), h = mob ? px.length / w : PaintKeys.imageHeight(key);
             BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-            img.setRGB(0, 0, w, h, PaintKeys.toImage(key, px), 0, w);
+            img.setRGB(0, 0, w, h, mob ? px : PaintKeys.toImage(key, px), 0, w);
             ImageIO.write(img, "png", dir.resolve(fileName(key)).toFile());
             Files.writeString(dir.resolve("painters.txt"), key + "\t" + painter + "\n",
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
@@ -148,8 +221,9 @@ public final class PaintServer {
 
     public void onJoin(ServerPlayer player) {
         if (!hasMod(player)) return;
+        sendOptions(player);
         for (var e : paints.entrySet()) {
-            ServerPlayNetworking.send(player, new Payloads.SyncPaint(e.getKey(), e.getValue(),
+            ServerPlayNetworking.send(player, new Payloads.SyncPaint(e.getKey(), mobWidths.getOrDefault(e.getKey(), 0), e.getValue(),
                     painters.getOrDefault(e.getKey(), "")));
         }
     }
@@ -158,7 +232,9 @@ public final class PaintServer {
         UUID id = player.getUUID();
         reservedBy.values().removeIf(id::equals);
         queues.remove(id);
-        active.remove(id);
+        stopPainting(id);
+        models.remove(id);
+        impossible.remove(id);
         snoozedUntil.remove(id);
         skippedLiquids.remove(id);
     }
@@ -169,7 +245,7 @@ public final class PaintServer {
     }
 
     private void request(ServerPlayer player, Identifier key, boolean fromPickup, boolean fromTouch) {
-        if (key == null || isPainted(key) || !isValid(key) || !hasMod(player)) return;
+        if (key == null || isPainted(key) || !(PaintKeys.isMobKey(key) || isValid(key)) || !hasMod(player)) return;
         UUID id = player.getUUID();
         if (fromTouch) {
             if (skippedLiquids.getOrDefault(id, Set.of()).contains(key)) return;
@@ -196,7 +272,7 @@ public final class PaintServer {
 
     /** The re-paint key: open the painter for something already painted, or ask to paint it if nobody has yet. */
     public void onRepaint(ServerPlayer player, Identifier key) {
-        if (key == null || !isValid(key) || !hasMod(player)) return;
+        if (key == null || !(PaintKeys.isMobKey(key) || isValid(key)) || !hasMod(player)) return;
         if (!isPainted(key)) {
             request(player, key, false);
             return;
@@ -209,10 +285,71 @@ public final class PaintServer {
         }
         // only one painter open at a time
         if (active.containsKey(id) && !key.equals(active.get(id))) return;
+        open(player, key);
+    }
+
+    private void open(ServerPlayer player, Identifier key) {
+        UUID id = player.getUUID();
+        stopPainting(id);
         reservedBy.put(key, id);
         active.put(id, key);
-        ServerPlayNetworking.send(player, new Payloads.OpenPainter(key));
+        Mob mob = PaintKeys.isMobKey(key) ? models.getOrDefault(id, Map.of()).get(key) : null;
+        if (mob != null && mob.isAlive()) {
+            posing.put(id, new Model(mob, mob.getDeltaMovement()));
+            if (mob instanceof Creeper creeper) creeper.setSwellDir(-1); // or it keeps swelling on everyone's screen
+        }
+        ServerPlayNetworking.send(player, new Payloads.OpenPainter(key, mob == null ? -1 : mob.getId()));
     }
+
+    private void stopPainting(UUID id) {
+        active.remove(id);
+        Model model = posing.remove(id);
+        if (model != null) model.mob.setDeltaMovement(model.movement);
+    }
+
+    // ---------------------------------------------------------------- mobs
+
+    /** Asks to paint this mob if nobody has yet. With the re-paint key it opens for painted ones too. */
+    private void requestMob(ServerPlayer player, Mob mob, boolean byKey) {
+        if (!is(PaintOption.DRAW_MOBS) || player.isSpectator()) return;
+        Identifier key = PaintKeys.of(mob);
+        UUID id = player.getUUID();
+        if (key == null || impossible.getOrDefault(id, Set.of()).contains(key)) return;
+        if (!key.equals(active.get(id))) models.computeIfAbsent(id, k -> new HashMap<>()).put(key, mob);
+        if (byKey) onRepaint(player, key);
+        else request(player, key, true);
+    }
+
+    /** A player looks at a mob, either for the first time or while pressing the re-paint key. */
+    public void onPaintMob(ServerPlayer player, int entity, boolean automatic) {
+        // a bit further than anyone can reach, because the mob may have moved since
+        if (player.level().getEntity(entity) instanceof Mob mob && mob.isAlive() && player.isWithinEntityInteractionRange(mob, 3))
+            requestMob(player, mob, !automatic);
+    }
+
+    public void onAttack(ServerPlayer player, Entity target) {
+        if (target instanceof Mob mob) requestMob(player, mob, false);
+    }
+
+    /** Is someone painting this mob, or one that rides with it? */
+    public boolean isPosing(Entity entity) {
+        if (posing.isEmpty()) return false;
+        for (Model m : posing.values()) if (m.mob.isAlive() && m.mob.getRootVehicle() == entity.getRootVehicle()) return true;
+        return false;
+    }
+
+    /** Opens the painter when a player and a mob hurt each other. @return whether the damage counts */
+    public boolean onDamage(LivingEntity victim, DamageSource source) {
+        Entity attacker = source.getEntity();
+        if (victim instanceof Mob mob && attacker instanceof ServerPlayer player) requestMob(player, mob, false);
+        if (victim instanceof ServerPlayer player && attacker instanceof Mob mob) requestMob(player, mob, false);
+        if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) return true; // the void and /kill
+        if (attacker instanceof Mob && isPosing(attacker)) return false;
+        if (victim instanceof Mob) return !(is(PaintOption.INVULNERABLE_MOBS) && isPosing(victim));
+        return !(victim instanceof ServerPlayer && is(PaintOption.INVULNERABLE_WHILE_DRAWING) && active.containsKey(victim.getUUID()));
+    }
+
+    // ---------------------------------------------------------------- finishing
 
     private void openNext(ServerPlayer player) {
         UUID id = player.getUUID();
@@ -221,26 +358,28 @@ public final class PaintServer {
             Identifier next = q.poll();
             // someone else may have painted it while it was queued, or be painting it right now
             if (isPainted(next) || reservedBy.containsKey(next)) continue;
-            reservedBy.put(next, id);
-            active.put(id, next);
-            ServerPlayNetworking.send(player, new Payloads.OpenPainter(next));
+            // mobs were turned off in the meantime
+            if (PaintKeys.isMobKey(next) && !is(PaintOption.DRAW_MOBS)) continue;
+            open(player, next);
             return;
         }
-        active.remove(id);
+        stopPainting(id);
+        models.remove(id);
     }
 
-    public void onSubmit(ServerPlayer player, Identifier key, int[] px) {
+    public void onSubmit(ServerPlayer player, Identifier key, int width, int[] px) {
         UUID id = player.getUUID();
         if (!key.equals(active.get(id))) return; // not yours to paint
-        active.remove(id);
+        stopPainting(id);
         reservedBy.remove(key);
-        if (px.length == PaintKeys.pixels(key)) {
+        if (PaintKeys.isRightSize(key, px.length, width)) {
             int[] copy = px.clone();
             String name = player.getName().getString();
             paints.put(key, copy);
+            if (PaintKeys.isMobKey(key)) mobWidths.put(key, width);
             painters.put(key, name);
             save(key, copy, name);
-            Payloads.SyncPaint msg = new Payloads.SyncPaint(key, copy, name);
+            Payloads.SyncPaint msg = new Payloads.SyncPaint(key, width, copy, name);
             for (ServerPlayer p : server.getPlayerList().getPlayers()) {
                 if (hasMod(p)) ServerPlayNetworking.send(p, msg);
             }
@@ -251,9 +390,15 @@ public final class PaintServer {
         openNext(player);
     }
 
-    public void onCancel(ServerPlayer player, Identifier key) {
+    public void onCancel(ServerPlayer player, Identifier key, boolean cannotPaint) {
         UUID id = player.getUUID();
         if (!key.equals(active.get(id))) return;
+        if (cannotPaint) {
+            impossible.computeIfAbsent(id, k -> new HashSet<>()).add(key);
+            reservedBy.remove(key);
+            openNext(player);
+            return;
+        }
         // Closing the painter = "later": drop everything queued for this player, and don't ask about
         // those again straight away. Only those things, and only for this player: anything else, or
         // anyone else, can still open the painter. Breaking a block always asks.
@@ -262,7 +407,8 @@ public final class PaintServer {
         skipped.add(key);
         Deque<Identifier> q = queues.remove(id);
         if (q != null) skipped.addAll(q);
-        active.remove(id);
+        stopPainting(id);
+        models.remove(id);
         reservedBy.values().removeIf(id::equals);
         Map<Identifier, Long> sn = snoozedUntil.computeIfAbsent(id, k -> new HashMap<>());
         sn.values().removeIf(t -> t < System.currentTimeMillis());
@@ -323,7 +469,10 @@ public final class PaintServer {
         }
     }
 
-    public int count() { return paints.size(); }
+    /** Without mobs, because there's no list of all the ones that can be painted. */
+    public int count() { return paints.size() - mobWidths.size(); }
+
+    public int mobCount() { return mobWidths.size(); }
 
     public int total() {
         if (validKeys == null) validKeys = PaintKeys.allKeys();

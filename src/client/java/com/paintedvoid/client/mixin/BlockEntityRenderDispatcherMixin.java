@@ -17,6 +17,6 @@ public class BlockEntityRenderDispatcherMixin {
     @Inject(method = "tryExtractRenderState", at = @At("HEAD"), cancellable = true)
     private void paintedvoid$hide(BlockEntity be, float partialTicks, ModelFeatureRenderer.CrumblingOverlay breakProgress,
                                   boolean isGloballyRendered, CallbackInfoReturnable<BlockEntityRenderState> cir) {
-        if (!(be instanceof PistonMovingBlockEntity) && !PaintFlag.painted(be.getBlockState().getBlock())) cir.setReturnValue(null);
+        if (!(be instanceof PistonMovingBlockEntity) && !PaintFlag.visible(be.getBlockState().getBlock())) cir.setReturnValue(null);
     }
 }

@@ -15,6 +15,6 @@ public class BBEBlockRendererMixin {
     @WrapOperation(method = "emitBlockModel", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/block/state/BlockState;hasBlockEntity()Z"), require = 0)
     private boolean paintedvoid$hide(BlockState state, Operation<Boolean> original) {
-        return original.call(state) && PaintFlag.painted(state.getBlock());
+        return original.call(state) && PaintFlag.visible(state.getBlock());
     }
 }

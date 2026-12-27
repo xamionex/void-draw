@@ -1,15 +1,21 @@
 package com.paintedvoid.client;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import com.paintedvoid.PaintKeys;
+import com.paintedvoid.PaintOption;
+import com.paintedvoid.PaintedVoid;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.data.AtlasIds;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -17,6 +23,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ClientPaints {
     private static final Map<Identifier, int[]> PAINTS = new ConcurrentHashMap<>();
     private static final Map<Identifier, String> PAINTERS = new ConcurrentHashMap<>();
+    /** How wide the paintings of mobs are. */
+    private static final Map<Identifier, Integer> WIDTHS = new ConcurrentHashMap<>();
     private static Map<Identifier, List<Object>> owners; // key -> blocks/items using it
     private static volatile boolean chunksDirty;
     private static boolean updatingChunks;
@@ -38,13 +46,17 @@ public final class ClientPaints {
 
     public static int[] get(Identifier key) { return PAINTS.get(key); }
     public static String painter(Identifier key) { return PAINTERS.get(key); }
+    public static int width(Identifier key) { return WIDTHS.getOrDefault(key, 0); }
     public static int count() { return PAINTS.size(); }
 
     /** Called on the render thread when the server tells us about a painting. */
-    public static void accept(Identifier key, int[] pixels, String painter) {
-        if (pixels.length != PaintKeys.pixels(key)) return;
+    public static void accept(Identifier key, int width, int[] pixels, String painter) {
+        if (!PaintKeys.isRightSize(key, pixels.length, width)) return;
+        if (PaintKeys.isMobKey(key)) WIDTHS.put(key, width);
         PAINTS.put(key, pixels);
         if (!painter.isEmpty()) PAINTERS.put(key, painter);
+        ShapeTextures.forget(key);
+        if (PaintKeys.isMobKey(key)) return;
         upload(key, pixels, 0);
         for (Object o : owners().getOrDefault(key, List.of())) ((PaintFlag) o).paintedvoid$setPainted(true);
         chunksDirty = true;
@@ -55,9 +67,40 @@ public final class ClientPaints {
         ShapeTextures.clear();
         PaintedItems.clearCache();
         PAINTS.clear();
+        WIDTHS.clear();
+        ClientOptions.reset();
         PAINTERS.clear();
         for (Block b : BuiltInRegistries.BLOCK) ((PaintFlag) b).paintedvoid$setPainted(false);
         for (Item i : BuiltInRegistries.ITEM) ((PaintFlag) i).paintedvoid$setPainted(false);
+    }
+
+    /** The host chose to hide unpainted blocks, or to show them. */
+    static void onHidingChanged() {
+        PaintedItems.clearCache();
+        uploadNormalLiquids();
+        chunksDirty = true;
+    }
+
+    /** Liquids always use the texture of their painting, so without one they need their normal look there. */
+    private static void uploadNormalLiquids() {
+        if (ClientOptions.is(PaintOption.HIDE_UNPAINTED_BLOCKS)) return;
+        uploadNormalLiquid(Blocks.WATER, "water_still", 0xFF3F76E4);
+        uploadNormalLiquid(Blocks.LAVA, "lava_still", -1);
+    }
+
+    private static void uploadNormalLiquid(Block liquid, String texture, int tint) {
+        Identifier key = PaintKeys.of(liquid);
+        if (PAINTS.containsKey(key)) return;
+        Identifier file = Identifier.withDefaultNamespace("textures/block/" + texture + ".png");
+        try (var in = Minecraft.getInstance().getResourceManager().getResourceOrThrow(file).open(); NativeImage img = NativeImage.read(in)) {
+            int[] px = new int[PaintKeys.PIXELS];
+            int scale = Math.max(1, img.getWidth() / PaintKeys.SIZE); // the animation continues below the first frame
+            for (int i = 0; i < px.length; i++)
+                px[i] = ARGB.multiply(img.getPixel(i % PaintKeys.SIZE * scale, i / PaintKeys.SIZE * scale), tint);
+            upload(key, px, 0);
+        } catch (IOException e) {
+            PaintedVoid.LOGGER.warn("Could not read {}", file, e);
+        }
     }
 
     private static int ticks;
@@ -105,6 +148,8 @@ public final class ClientPaints {
         PAINTS.forEach((key, pixels) -> {
             if (PaintSheet.contains(key)) PaintSheet.upload(atlas, key, pixels, 0);
         });
+        BlockShape.clearCache();
+        Minecraft.getInstance().schedule(ClientPaints::uploadNormalLiquids); // needs the new atlas to be in use
     }
 
     /** Armour and shields have textures of their own (see ShapeTextures), and things from mods that are gone have none at all. */
