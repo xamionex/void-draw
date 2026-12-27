@@ -10,14 +10,17 @@ import java.util.EnumSet;
 
 /** The options that the host of this world chose. Chunks read them on other threads, so the set is replaced and never changed. */
 public final class ClientOptions {
-    private static volatile EnumSet<PaintOption> on = defaults();
+    private static volatile EnumSet<PaintOption> on = untilJoined();
     private static boolean editable;
 
     private ClientOptions() {}
 
-    private static EnumSet<PaintOption> defaults() {
+    /** What counts until the server sends its options, which it does before anything else. */
+    private static EnumSet<PaintOption> untilJoined() {
         EnumSet<PaintOption> set = EnumSet.noneOf(PaintOption.class);
         for (PaintOption o : PaintOption.values()) if (o.byDefault) set.add(o);
+        // servers without the mod never send any options, and nobody could paint the mobs there
+        set.remove(PaintOption.DRAW_MOBS);
         return set;
     }
 
@@ -50,7 +53,7 @@ public final class ClientOptions {
     }
 
     static void reset() {
-        on = defaults();
+        on = untilJoined();
         editable = false;
     }
 }

@@ -5,7 +5,7 @@ import java.util.Locale;
 /** What the host can choose for a world. These aren't game rules, because Fabric turns away players without the mod when there are any new ones. */
 public enum PaintOption {
     INVULNERABLE_WHILE_DRAWING(true),
-    DRAW_MOBS(false),
+    DRAW_MOBS(true),
     INVULNERABLE_MOBS(true),
     HIDE_UNPAINTED_BLOCKS(true),
     HIDE_UNPAINTED_MOBS(true);
