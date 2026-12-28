@@ -300,11 +300,11 @@ public class PaintScreen extends Screen {
             }
         }
         history.hide();
-        if (roomy) history.show(8, tabY, 18, height - 8, this::addRenderableWidget);
+        if (roomy) history.show(font, 8, tabY, 18, height - 8, this::addRenderableWidget);
         else {
             if (historyOpen) {
                 for (var child : children()) if (child instanceof AbstractWidget w && w.getX() == bx) w.setVisible(false);
-                history.show(bx, historyY + bh + 2, bh, height - 8, this::addRenderableWidget);
+                history.show(font, bx, historyY + bh + 2, bh, height - 8, this::addRenderableWidget);
             }
             addRenderableWidget(Button.builder(Component.literal(historyOpen ? "< Tools" : "History"), b -> toggleHistory())
                     .bounds(bx, historyY, bw, bh).build());
@@ -1015,7 +1015,7 @@ public class PaintScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (super.mouseClicked(event, doubleClick)) return true;
         double mx = event.x(), my = event.y();
-        setFocused(null); // or the shortcuts still go to the colour field
+        setFocused(null); // or the shortcuts still go to a text field
         if (history.mouseClicked(mx, my, event.isLeftMouse())) return true;
         int[] at = pasting || tool == Tool.SELECT && event.isLeftMouse() ? pixelAt(mx, my) : null;
         if (at != null) {
@@ -1140,12 +1140,16 @@ public class PaintScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (event.isEscape() && history.cancelSearch()) {
+            setFocused(null);
+            return true;
+        }
         if (event.isEscape() && (pasting || selection != null)) {
             if (pasting) pasting = false;
             else selection = null;
             return true;
         }
-        if (hexField.isFocused() && !event.isEscape()) return super.keyPressed(event);
+        if (getFocused() instanceof EditBox && !event.isEscape()) return super.keyPressed(event);
         // letters go by what's printed on the key, numbers by where it is (some keyboards need shift to type them)
         int letter = event.shortcutKey(), number = event.key() - InputConstants.KEY_1;
         if (letter == 'z' && event.hasControlDown()) { undo(); return true; }

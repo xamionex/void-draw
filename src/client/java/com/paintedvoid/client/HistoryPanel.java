@@ -2,22 +2,28 @@ package com.paintedvoid.client;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 
-/** The list of earlier faces on the left of the painter, with buttons to copy and delete them. */
+/** The list of earlier faces on the left of the painter, with a search, and buttons to copy and delete them. */
 final class HistoryPanel {
     static final int WIDTH = 74;
     /** What the painter has to leave free on its left side. */
     static final int SPACE = 8 + WIDTH + 8;
     private static final int THUMB = 48, ROW = THUMB + 6, BAR = 5;
 
-    private final List<PaintHistory.Entry> entries = PaintHistory.entries();
+    /** The ones that match the search. */
+    private List<PaintHistory.Entry> entries = PaintHistory.entries();
+    private String query = "";
+    private EditBox searchBox;
     private final Consumer<PaintHistory.Entry> copy;
     private PaintHistory.Entry selected;
     private Button copyBtn, deleteBtn;
@@ -33,16 +39,22 @@ final class HistoryPanel {
         shown = dragging = false;
     }
 
-    void show(int x, int y, int buttonHeight, int bottom, Consumer<Button> add) {
+    void show(Font font, int x, int y, int buttonHeight, int bottom, Consumer<AbstractWidget> add) {
         shown = true;
         this.x = x;
         this.y = y;
         this.bottom = bottom;
-        listY = y + buttonHeight + 4;
+        searchBox = new EditBox(font, x, y, WIDTH, buttonHeight, Component.literal("Search"));
+        searchBox.setHint(Component.literal("Search").withStyle(EditBox.SEARCH_HINT_STYLE));
+        searchBox.setValue(query);
+        searchBox.setResponder(this::search);
+        add.accept(searchBox);
+        int buttonY = y + buttonHeight + 2;
+        listY = buttonY + buttonHeight + 4;
         int w = (WIDTH - 2) / 2;
-        copyBtn = Button.builder(Component.literal("Copy"), b -> copy.accept(selected)).bounds(x, y, w, buttonHeight)
+        copyBtn = Button.builder(Component.literal("Copy"), b -> copy.accept(selected)).bounds(x, buttonY, w, buttonHeight)
                 .tooltip(Tooltip.create(Component.literal("Paste it with Ctrl+V"))).build();
-        deleteBtn = Button.builder(Component.literal("Delete"), b -> delete()).bounds(x + w + 2, y, w, buttonHeight)
+        deleteBtn = Button.builder(Component.literal("Delete"), b -> delete()).bounds(x + w + 2, buttonY, w, buttonHeight)
                 .tooltip(Tooltip.create(Component.literal("Only removes it from this list"))).build();
         add.accept(copyBtn);
         add.accept(deleteBtn);
@@ -55,8 +67,27 @@ final class HistoryPanel {
         copyBtn.active = deleteBtn.active = entry != null;
     }
 
+    private void search(String text) {
+        query = text;
+        filter();
+        // Copy and Delete are only for something that's in sight
+        if (!entries.contains(selected)) select(null);
+        scrollTo(0);
+    }
+
+    /** Every word has to be somewhere in the name, in any order. */
+    private void filter() {
+        String[] words = query.toLowerCase(Locale.ROOT).strip().split("\\s+");
+        entries = PaintHistory.entries().stream().filter(e -> {
+            String name = e.name().getString().toLowerCase(Locale.ROOT);
+            for (String word : words) if (!name.contains(word)) return false;
+            return true;
+        }).toList();
+    }
+
     private void delete() {
         PaintHistory.delete(selected);
+        filter();
         select(null);
         scrollTo(scroll);
     }
@@ -65,6 +96,13 @@ final class HistoryPanel {
 
     private boolean contains(double mx, double my) {
         return shown && mx < x + WIDTH && my >= y;
+    }
+
+    /** Escape empties the search before it closes the painter. @return whether it did */
+    boolean cancelSearch() {
+        if (!shown || !searchBox.isFocused()) return false;
+        searchBox.setValue("");
+        return true;
     }
 
     /** The entry under the mouse, or null. */
@@ -124,7 +162,7 @@ final class HistoryPanel {
         batch.fill(x, listY, x + WIDTH, bottom, 0x40000000);
         if (entries.isEmpty()) {
             int ty = listY + 6;
-            for (var line : font.split(Component.literal("Finished paintings appear here."), WIDTH - 8)) {
+            for (var line : font.split(Component.literal(query.isBlank() ? "Finished paintings appear here." : "Nothing found."), WIDTH - 8)) {
                 ctx.text(font, line, x + 4, ty, 0xFFAAAAAA, false);
                 ty += 9;
             }

@@ -12,7 +12,7 @@ Every block looks like the sky, and every item, liquid and piece of armour start
 
 Scroll to change the size of the brush. With the Select tool, drag a box over some pixels, press **Ctrl+C**, then **Ctrl+V** and click where they should go. What you copied stays there for the next things you paint. Without a selection, Ctrl+C copies the whole face.
 
-The history on the left has the faces of everything that was painted in this world, newest first. Click one, then **Copy**, and put it on what you are painting with **Ctrl+V**. **Delete** only takes it off your list, the painting stays in the world. In small windows, the History button switches between the list and the tools.
+The history on the left has the faces of everything that was painted in this world, newest first. Search for one by its name. Click it, then **Copy**, and put it on what you are painting with **Ctrl+V**. **Delete** only takes it off your list, the painting stays in the world. In small windows, the History button switches between the list and the tools.
 
 ![Painting a cow](screenshots/painting-mob.png)
 
@@ -34,7 +34,7 @@ The host can bring over the paintings of another world: open the options, click 
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-draw-1.9.1+26.4.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-draw-1.9.2+26.4.1.jar`** from the [latest release](../../releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
 3. Start Minecraft with the **Fabric 26.4.1** profile.
 
