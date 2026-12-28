@@ -16,6 +16,7 @@ import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.Mob;
@@ -32,7 +33,7 @@ public final class MobShape {
     /** @param reference the normal texture, laid out like the painting */
     public record Result(ShapeModel model, int[] reference) {}
 
-    private record Body(Model<?> model, PoseStack pose, Identifier texture) {}
+    private record Body(Model<?> model, PoseStack pose, Identifier texture, int tint) {}
 
     private record Cube(String[] path, PoseStack.Pose pose, ModelPart.Cube cube) {}
 
@@ -45,12 +46,12 @@ public final class MobShape {
     public static boolean isCapturing() { return capturing; }
 
     /** Called instead of drawing the body of the mob. */
-    public static <S> void capture(Model<? super S> model, S state, PoseStack pose, Identifier texture) {
+    public static <S> void capture(Model<? super S> model, S state, PoseStack pose, Identifier texture, int tint) {
         if (captured != null) return;
         model.setupAnim(state);
         PoseStack copy = new PoseStack();
         copy.last().set(pose.last());
-        captured = new Body(model, copy, texture);
+        captured = new Body(model, copy, texture, tint);
     }
 
     /** @return null if the mob can't be painted, for example because another mod draws it in its own way */
@@ -112,7 +113,7 @@ public final class MobShape {
         });
         int texW = textureSize(cubes, true), texH = textureSize(cubes, false);
         if (texW <= 0 || texH <= 0 || texW > PaintKeys.MAX_MOB_SIDE || texH > PaintKeys.MAX_MOB_SIDE) return null;
-        int[] reference = readTexture(body.texture, texW, texH);
+        int[] reference = readTexture(body.texture, texW, texH, body.tint);
 
         List<String> pieces = pieces(cubes);
         int level = level(cubes);
@@ -194,10 +195,10 @@ public final class MobShape {
         return out;
     }
 
-    private static int @Nullable [] readTexture(Identifier texture, int w, int h) {
+    private static int @Nullable [] readTexture(Identifier texture, int w, int h, int tint) {
         try (var in = Minecraft.getInstance().getResourceManager().getResourceOrThrow(texture).open(); NativeImage img = NativeImage.read(in)) {
             int[] out = new int[w * h];
-            for (int i = 0; i < out.length; i++) out[i] = img.getPixel(i % w * img.getWidth() / w, i / w * img.getHeight() / h);
+            for (int i = 0; i < out.length; i++) out[i] = ARGB.multiply(img.getPixel(i % w * img.getWidth() / w, i / w * img.getHeight() / h), tint | 0xFF000000);
             return out;
         } catch (Exception e) {
             return null; // made by the game or another mod, so there's nothing to trace

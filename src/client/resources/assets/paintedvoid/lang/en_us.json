@@ -10,6 +10,9 @@
   "paintedvoid.import.none": "None of your other worlds have paintings.",
   "paintedvoid.import.running": "Importing...",
   "options.paintedvoid.title": "Void Draw Options",
+  "options.paintedvoid.personal": "These are only for you.",
+  "options.paintedvoid.show_original": "Show Original",
+  "options.paintedvoid.show_original.description": "Shows the normal look of what you paint, right below the preview. The painter has a button for it too.",
   "options.paintedvoid.everyone": "These apply to everyone in this world.",
   "options.paintedvoid.no_world": "Join a world to change its options.",
   "options.paintedvoid.host_only": "Only the host and operators can change these.",
@@ -22,5 +25,9 @@
   "options.paintedvoid.hide_unpainted_blocks": "Hide Unpainted Blocks",
   "options.paintedvoid.hide_unpainted_blocks.description": "Blocks look like the sky until someone paints them, and items, liquids and armour are invisible. When off, they have their normal look.",
   "options.paintedvoid.hide_unpainted_mobs": "Hide Unpainted Mobs",
-  "options.paintedvoid.hide_unpainted_mobs.description": "Mobs and boats look like the sky until someone paints them. When off, they have their normal look. Only matters when mobs must be drawn."
+  "options.paintedvoid.hide_unpainted_mobs.description": "Mobs and boats look like the sky until someone paints them. When off, they have their normal look. Only matters when mobs must be drawn.",
+  "options.paintedvoid.match_colors": "Required Match: Colors",
+  "options.paintedvoid.match_colors.description": "Paintings need colors like the original in about the same places. Single pixels don't matter.",
+  "options.paintedvoid.match_outlines": "Required Match: Outlines",
+  "options.paintedvoid.match_outlines.description": "Paintings need about the same shape as the original, and its strongest lines. They can be a few pixels off."
 }

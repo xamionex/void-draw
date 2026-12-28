@@ -26,6 +26,11 @@ public final class ClientOptions {
 
     public static boolean is(PaintOption option) { return on.contains(option); }
 
+    /** Servers with a version before 2.0.0 don't know the newest options. */
+    static boolean isKnown(PaintOption option) {
+        return option.ordinal() < PaintOption.MATCH_COLORS.ordinal() || ClientPlayNetworking.canSend(Payloads.SetNamedOption.ID);
+    }
+
     /** Players can become operators after they joined, which the game itself keeps track of. */
     public static boolean editable() {
         var player = Minecraft.getInstance().player;
@@ -39,7 +44,8 @@ public final class ClientOptions {
 
     /** Shows it straight away, because the host may only hear about it once the game isn't paused any more. */
     static void change(PaintOption option, boolean value) {
-        ClientPlayNetworking.send(new Payloads.SetOption(option, value));
+        if (ClientPlayNetworking.canSend(Payloads.SetNamedOption.ID)) ClientPlayNetworking.send(new Payloads.SetNamedOption(option.id(), value));
+        else ClientPlayNetworking.send(new Payloads.SetOption(option, value));
         EnumSet<PaintOption> changed = EnumSet.copyOf(on);
         if (value) changed.add(option);
         else changed.remove(option);

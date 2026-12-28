@@ -1,9 +1,8 @@
 package com.paintedvoid.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.platform.NativeImage;
 import com.paintedvoid.PaintKeys;
-import com.paintedvoid.client.mixin.SpriteContentsAccessor;
+import com.paintedvoid.PaintOption;
 import com.paintedvoid.net.Payloads;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
@@ -18,12 +17,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
-import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.data.AtlasIds;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
@@ -84,6 +78,10 @@ public class PaintScreen extends Screen {
     private final List<Button> pieceTabs = new ArrayList<>();
     private final int[] pixels;
     private final int[] reference; // vanilla texture(s) for tracing, may be null
+    /** The same, laid out for the 3D shape of the block if it has one. */
+    private final int[] original;
+    /** Null without a normal texture, because then there is nothing to match. */
+    private final Match match;
     private final Deque<int[]> undo = new ArrayDeque<>();
 
     private Tool tool = Tool.BRUSH;
@@ -110,6 +108,10 @@ public class PaintScreen extends Screen {
 
     // layout
     private int middle, cell, canvasX, canvasY, pickX, pickY, pickSize, hueY, palY, prevX, prevY, prevSize, tabY;
+    /** The view of the original, and where the preview column ends above the buttons. */
+    private int originalY, textY, statusY;
+    /** Which matches the host wants. */
+    private boolean matchColors, matchOutlines;
     private int dragging; // 0 none, 1 canvas, 2 sv, 3 hue, 4 preview, 5 opacity, 6 spin, 7 selection, 8 nothing until the button is released
     private int alphaY, extra;
     private double pressX, pressY;
@@ -117,7 +119,7 @@ public class PaintScreen extends Screen {
 
     private final List<Button> toolButtons = new ArrayList<>();
     private final Button[] tabs = new Button[6];
-    private Button mirrorBtn, traceBtn, sizeBtn, doneBtn, allBtn, fillBtn;
+    private Button mirrorBtn, traceBtn, originalBtn, sizeBtn, doneBtn, allBtn, fillBtn;
     private EditBox hexField;
     private boolean updatingHex;
 
@@ -141,88 +143,27 @@ public class PaintScreen extends Screen {
         if (liquid) opacity = 0.6f;
         if (mob != null) this.reference = mob.reference();
         else if (isSolid()) {
-            int[] normal = loadReference(key, 6);
+            int[] normal = OriginalTexture.of(key, 6);
             this.reference = normal == null ? null : PaintKeys.toImage(key, normal);
-        } else this.reference = shape != null ? loadShapeReference(key) : loadReference(key, faces);
+        } else this.reference = shape != null ? OriginalTexture.ofShape(key) : OriginalTexture.of(key, faces);
+        this.original = reference != null && shape == null && block != null && block.model != null ? PaintKeys.toImage(key, reference) : reference;
+        this.match = createMatch();
         setColorFromHsv();
+    }
+
+    private Match createMatch() {
+        if (reference == null) return null;
+        if (shape != null) return new Match(shape.texW, reference, shape.used(-1), shape.faces.stream().map(f -> new Match.Area(f.uMin(), f.vMin(), f.uMax(), f.vMax())).toList());
+        if (block == null || block.kind == BlockShape.Kind.CUBE) return new Match(N, reference, null, Match.faces(faces, N));
+        boolean[] used = new boolean[reference.length];
+        for (int i = 0; i < used.length; i++) used[i] = block.uses(i / P, i % N, i % P / N);
+        // flowers have the same canvas on every side
+        return new Match(N, reference, used, flat ? List.of(new Match.Area(0, face * N, N, (face + 1) * N)) : Match.faces(faces, N));
     }
 
     /** Blocks that are painted on their 3D shape. Their pixels are laid out like PaintKeys.toImage while they're in here. */
     private boolean isSolid() {
         return block != null && block.kind == BlockShape.Kind.SOLID;
-    }
-
-    // ------------------------------------------------------------------ reference texture
-
-    private static void copySprite(TextureAtlasSprite s, int[] out, int offset) {
-        NativeImage img = ((SpriteContentsAccessor) s.contents()).paintedvoid$getImage();
-        int w = s.contents().width(), h = s.contents().height();
-        for (int y = 0; y < N; y++)
-            for (int x = 0; x < N; x++)
-                out[offset + y * N + x] = img.getPixel(x * w / N, y * h / N);
-    }
-
-    private static int[] loadReference(Identifier key, int faces) {
-        try {
-            int[] out = new int[faces * P];
-            if (PaintKeys.isItemKey(key)) {
-                TextureAtlasSprite s = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.ITEMS).getSprite(key);
-                if (!s.contents().name().equals(key)) return null;
-                copySprite(s, out, 0);
-                return out;
-            }
-            ModelShape special = ModelShape.of(BuiltInRegistries.BLOCK.getValue(key));
-            List<BlockStateModelPart> parts = PaintedBlockModel.unpaintedParts(BlockShape.displayState(BuiltInRegistries.BLOCK.getValue(key)));
-            TextureAtlasSprite particle = null;
-            TextureAtlasSprite[] perFace = new TextureAtlasSprite[6];
-            for (BlockStateModelPart p : parts) {
-                if (particle == null) particle = p.particleMaterial().sprite();
-                for (Direction d : Direction.values()) {
-                    for (BakedQuad q : p.getQuads(d)) if (perFace[q.direction().ordinal()] == null) perFace[q.direction().ordinal()] = q.materialInfo().sprite();
-                }
-                for (BakedQuad q : p.getQuads(null)) if (perFace[q.direction().ordinal()] == null) perFace[q.direction().ordinal()] = q.materialInfo().sprite();
-            }
-            if (special != null && perFace[0] == null && parts.stream().allMatch(p -> PaintedBlockModel.allQuads(p).isEmpty())) return special.reference();
-            if (particle == null) return null;
-            for (int f = 0; f < faces; f++) {
-                TextureAtlasSprite s = faces == 1 ? particle : (perFace[f] != null ? perFace[f] : particle);
-                copySprite(s, out, f * P);
-            }
-            if (special != null) {
-                int[] model = special.reference();
-                for (int i = 0; i < out.length; i++) if (model[i] != 0) out[i] = model[i];
-            }
-            return out;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    /** The normal armour / shield texture, in the same 64x64 layout as the painting (for tracing). */
-    private static int[] loadShapeReference(Identifier key) {
-        if (PaintKeys.isBedKey(key)) return BedShape.reference(BuiltInRegistries.BLOCK.getValue(key).defaultBlockState());
-        int[] out = new int[PaintKeys.MAX_PIXELS];
-        boolean any;
-        if (PaintKeys.isArmorKey(key)) {
-            String asset = key.getPath().substring("armor/".length());
-            any = readInto(out, Identifier.fromNamespaceAndPath(key.getNamespace(), "textures/entity/equipment/humanoid/" + asset + ".png"), 0, 32)
-                    | readInto(out, Identifier.fromNamespaceAndPath(key.getNamespace(), "textures/entity/equipment/humanoid_leggings/" + asset + ".png"), 32, 32);
-        } else {
-            any = readInto(out, Identifier.withDefaultNamespace("textures/entity/shield/shield_base_nopattern.png"), 0, 64);
-        }
-        return any ? out : null;
-    }
-
-    private static boolean readInto(int[] out, Identifier tex, int v0, int h) {
-        try (var in = Minecraft.getInstance().getResourceManager().getResourceOrThrow(tex).open();
-             NativeImage img = NativeImage.read(in)) {
-            for (int y = 0; y < h; y++)
-                for (int x = 0; x < 64; x++)
-                    out[(v0 + y) * 64 + x] = img.getPixel(x * img.getWidth() / 64, y * img.getHeight() / h);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     // ------------------------------------------------------------------ layout
@@ -255,7 +196,16 @@ public class PaintScreen extends Screen {
         prevY = canvasY + 12;
         // Done / Later sit at the bottom of the preview column
         int doneY = height - 48;
-        prevSize = Math.max(50, Math.min(100, doneY - 40 - prevY));
+        matchColors = ClientOptions.is(PaintOption.MATCH_COLORS);
+        matchOutlines = ClientOptions.is(PaintOption.MATCH_OUTLINES);
+        statusY = doneY - 3 - (match == null ? 0 : (matchColors ? 10 : 0) + (matchOutlines ? 10 : 0));
+        int space = statusY - prevY - 18; // without the button for the original
+        prevSize = showsOriginal() ? Math.clamp((space - 14) / 2, 36, 100) : Math.clamp(space - 26, 50, 100);
+        // the flat preview has nine tiles with whole pixels
+        if (shape == null && faces == 1) prevSize = 3 * N * (prevSize >= 90 ? 2 : 1);
+        int toggleY = prevY + prevSize + 3;
+        originalY = toggleY + 17;
+        textY = showsOriginal() ? originalY + prevSize + 3 : originalY;
 
         // In low windows the buttons start above the canvas, or "All faces" would be cut off
         int rows = (block ? 11 : 10) + (trace ? 1 : 0) + (roomy ? 0 : 1), gaps = block ? 12 : 6;
@@ -279,6 +229,12 @@ public class PaintScreen extends Screen {
         traceBtn = addRenderableWidget(Button.builder(Component.empty(), b -> toggleTrace())
                 .bounds(bx, by + 2 * (bh + 2), bw, bh).build());
         traceBtn.active = reference != null;
+        originalBtn = addRenderableWidget(Button.builder(Component.empty(), b -> {
+            PersonalOptions.setShowOriginal(!PersonalOptions.showOriginal());
+            rebuildWidgets();
+        }).bounds(prevX, toggleY, 100, 14).build());
+        originalBtn.active = reference != null;
+        if (reference == null) originalBtn.setTooltip(Tooltip.create(Component.literal("This has no normal texture")));
         if (trace) {
             addRenderableWidget(new TraceSlider(bx, by + 3 * (bh + 2), bw, bh));
             by += bh + 2; // everything below moves down
@@ -337,6 +293,40 @@ public class PaintScreen extends Screen {
         updateHexField();
     }
 
+    private boolean showsOriginal() { return reference != null && PersonalOptions.showOriginal(); }
+
+    /** The host can change this at any time. */
+    @Override
+    public void tick() {
+        super.tick();
+        if (matchColors != ClientOptions.is(PaintOption.MATCH_COLORS) || matchOutlines != ClientOptions.is(PaintOption.MATCH_OUTLINES)) rebuildWidgets();
+    }
+
+    private boolean isGoodEnough() {
+        if (match == null || !matchColors && !matchOutlines) return true;
+        Match.Score score = match.of(pixels);
+        return (!matchColors || score.colors() >= Match.NEEDED) && (!matchOutlines || score.outlines() >= Match.NEEDED);
+    }
+
+    private void drawMatch(GuiGraphicsExtractor ctx) {
+        boolean enough = isGoodEnough();
+        if (doneBtn.active != enough) {
+            doneBtn.active = enough;
+            doneBtn.setTooltip(enough ? null : Tooltip.create(Component.literal("The host wants paintings that look like the original. Both numbers have to be " + Match.NEEDED + "% or more.")));
+        }
+        if (match == null) return;
+        int y = statusY;
+        if (matchColors) {
+            drawMatch(ctx, "Colors", match.of(pixels).colors(), y);
+            y += 10;
+        }
+        if (matchOutlines) drawMatch(ctx, "Outlines", match.of(pixels).outlines(), y);
+    }
+
+    private void drawMatch(GuiGraphicsExtractor ctx, String name, int percent, int y) {
+        ctx.text(font, name + ": " + percent + "/" + Match.NEEDED + "%", prevX, y, percent >= Match.NEEDED ? 0xFF55FF55 : 0xFFFF7777, false);
+    }
+
     private void toggleTrace() {
         trace = reference != null && !trace;
         rebuildWidgets(); // makes room for the slider
@@ -374,6 +364,7 @@ public class PaintScreen extends Screen {
         sizeBtn.setMessage(Component.literal("Size: " + brushSize));
         mirrorBtn.setMessage(Component.literal("Mirror: " + (mirror ? "ON" : "off")));
         traceBtn.setMessage(Component.literal("Trace: " + (trace ? "ON" : "off")));
+        originalBtn.setMessage(Component.literal("Original: " + (showsOriginal() ? "on" : "off")));
         fillBtn.setMessage(Component.literal(shape != null ? (piece < 0 ? "Fill all" : "Fill " + shape.pieces[piece])
                 : tabbed && !allFaces() ? (linkedCount() > 1 ? "Fill faces" : "Fill face") : "Fill all"));
         if (allBtn != null) {
@@ -671,6 +662,7 @@ public class PaintScreen extends Screen {
     }
 
     private void done() {
+        if (!isGoodEnough()) return;
         submitted = true;
         ClientPlayNetworking.send(new Payloads.SubmitPaint(key, shape != null ? shape.texW : 0, isSolid() ? PaintKeys.fromImage(key, pixels) : pixels.clone()));
         onClose();
@@ -699,14 +691,14 @@ public class PaintScreen extends Screen {
         };
     }
 
-    /** 3D -> screen. Returns {x, y, depth (bigger = nearer)}. */
-    private float[] project(float[] p) {
+    /** 3D -> screen, for the preview or the original at this height. Returns {x, y, depth (bigger = nearer)}. */
+    private float[] project(float[] p, int top) {
         double ry = Math.toRadians(yaw), rp = Math.toRadians(pitch);
         double cy = Math.cos(ry), sy = Math.sin(ry), cp = Math.cos(rp), sp = Math.sin(rp);
         double x1 = p[0] * cy + p[2] * sy, z1 = -p[0] * sy + p[2] * cy;
         double y2 = p[1] * cp - z1 * sp, z2 = p[1] * sp + z1 * cp;
         float scale = prevSize * 0.55f;
-        return new float[]{(float) (prevX + prevSize / 2f + x1 * scale), (float) (prevY + prevSize / 2f - y2 * scale), (float) z2};
+        return new float[]{(float) (prevX + prevSize / 2f + x1 * scale), (float) (top + prevSize / 2f - y2 * scale), (float) z2};
     }
 
     private boolean faceVisible(int f) {
@@ -716,21 +708,21 @@ public class PaintScreen extends Screen {
         return n[1] * Math.sin(rp) + z1 * Math.cos(rp) > 0.01;
     }
 
-    private float[][] faceCorners(int f) {
-        return new float[][]{project(facePoint(f, 0, 0)), project(facePoint(f, 1, 0)),
-                project(facePoint(f, 1, 1)), project(facePoint(f, 0, 1))};
+    private float[][] faceCorners(int f, int top) {
+        return new float[][]{project(facePoint(f, 0, 0), top), project(facePoint(f, 1, 0), top),
+                project(facePoint(f, 1, 1), top), project(facePoint(f, 0, 1), top)};
     }
 
     /** Which visible face of the preview is under the mouse, or -1. */
     private int faceAt(double mx, double my) {
         if (!tabbed) return -1;
         if (block.model != null) {
-            int[] hit = pickShape(block.model, previewView(), mx, my);
+            int[] hit = pickShape(block.model, previewView(prevY), mx, my);
             return hit == null ? -1 : hit[1] / N * 3 + hit[0] / N;
         }
         for (int f = 0; f < 6; f++) {
             if (!faceVisible(f)) continue;
-            float[][] c = faceCorners(f);
+            float[][] c = faceCorners(f, prevY);
             int sign = 0;
             boolean inside = true;
             for (int i = 0; i < 4; i++) {
@@ -747,6 +739,10 @@ public class PaintScreen extends Screen {
 
     private boolean inPreview(double mx, double my) {
         return mx >= prevX && mx < prevX + prevSize && my >= prevY && my < prevY + prevSize;
+    }
+
+    private boolean inOriginal(double mx, double my) {
+        return showsOriginal() && mx >= prevX && mx < prevX + prevSize && my >= originalY && my < originalY + prevSize;
     }
 
     // ------------------------------------------------------------------ 3D shape painting
@@ -801,8 +797,8 @@ public class PaintScreen extends Screen {
     }
 
     /** The small preview of blocks that aren't a cube. */
-    private View previewView() {
-        return new View(prevX, prevY, prevSize, yaw, pitch, shapeBounds(block.model));
+    private View previewView(int top) {
+        return new View(prevX, top, prevSize, yaw, pitch, shapeBounds(block.model));
     }
 
     private static float[] centre(float[][] pts) {
@@ -916,6 +912,8 @@ public class PaintScreen extends Screen {
     private record Piece(float depth, float[] a, float[] b, float[] c, float[] d, int color) {}
 
     private void drawShape(QuadBatch batch, ShapeModel shape, int[] pixels, View view, boolean hover, int mouseX, int mouseY) {
+        // nothing marks the edges and the clear pixels of the original
+        boolean marks = pixels != original;
         List<Piece> order = new ArrayList<>();
         int w = shape.texW;
         for (ShapeModel.Face f : shape.faces) {
@@ -932,7 +930,7 @@ public class PaintScreen extends Screen {
                     float[] a = grid[y * (cols + 1) + x], b = grid[y * (cols + 1) + x + 1];
                     float[] c = grid[(y + 1) * (cols + 1) + x + 1], d = grid[(y + 1) * (cols + 1) + x];
                     float depth = (a[2] + b[2] + c[2] + d[2]) / 4;
-                    if (front) {
+                    if (front && marks) {
                         // the edges of the side, just in front of its pixels
                         if (y == 0) order.add(new Piece(depth + 0.01f, a, b, null, null, 0x50FFFFFF));
                         if (y == rows - 1) order.add(new Piece(depth + 0.01f, d, c, null, null, 0x50FFFFFF));
@@ -940,6 +938,7 @@ public class PaintScreen extends Screen {
                         if (x == cols - 1) order.add(new Piece(depth + 0.01f, b, c, null, null, 0x50FFFFFF));
                     }
                     if ((p >>> 24) != 0) col = shade(p | 0xFF000000, f.shade);
+                    else if (!marks) continue;
                     else if (trace && hasReference(shape) && (reference[i] >>> 24) != 0) col = traced(shade(reference[i], f.shade));
                     else if (front) col = 0x1CFFFFFF;
                     else continue;
@@ -1046,7 +1045,14 @@ public class PaintScreen extends Screen {
             applyTool(c, true, event.isRightMouse());
             return true;
         }
-        if (faces > 1 && inPreview(mx, my)) {
+        if (shape != null && inOriginal(mx, my)) {
+            dragging = 6;
+            pressX = mx;
+            pressY = my;
+            previewMoved = false;
+            return true;
+        }
+        if (faces > 1 && (inPreview(mx, my) || inOriginal(mx, my))) {
             dragging = 4;
             pressX = mx;
             pressY = my;
@@ -1191,14 +1197,27 @@ public class PaintScreen extends Screen {
         return (argb & 0xFF000000) | (r << 16) | (g << 8) | b;
     }
 
-    private void outline(QuadBatch batch, int f, float w, int color) {
-        float[][] c = faceCorners(f);
+    private void outline(QuadBatch batch, int f, float w, int color, int top) {
+        float[][] c = faceCorners(f, top);
         for (int i = 0; i < 4; i++) batch.line(c[i], c[(i + 1) % 4], w, color);
     }
 
     private void drawCube(QuadBatch batch, int mouseX, int mouseY) {
         // faint wireframe of the hidden edges, so a see-through block still shows its shape
-        for (int f = 0; f < 6; f++) if (!faceVisible(f)) outline(batch, f, 1f, 0x40FFFFFF);
+        for (int f = 0; f < 6; f++) if (!faceVisible(f)) outline(batch, f, 1f, 0x40FFFFFF, prevY);
+        drawFaces(batch, pixels, prevY);
+        for (int f = 0; f < 6; f++) if (faceVisible(f)) outline(batch, f, 1f, 0x60FFFFFF, prevY);
+        int hover = dragging == 0 && inPreview(mouseX, mouseY) ? faceAt(mouseX, mouseY) : -1;
+        if (hover >= 0 && (allFaces() || hover != face)) outline(batch, hover, 1.5f, 0xFFFFFFFF, prevY);
+        boolean all = allFaces();
+        for (int f = 0; f < 6; f++) {
+            if (!linked[f] || !faceVisible(f)) continue;
+            if (all) outline(batch, f, 1.5f, 0xFF55FF55, prevY);
+            else outline(batch, f, f == face ? 2f : 1.5f, f == face ? 0xFFFFFF00 : 0xFF55DDFF, prevY);
+        }
+    }
+
+    private void drawFaces(QuadBatch batch, int[] pixels, int top) {
         float step = 1f / N;
         for (int f = 0; f < 6; f++) {
             if (!faceVisible(f)) continue;
@@ -1207,19 +1226,10 @@ public class PaintScreen extends Screen {
                     int p = pixels[f * P + y * N + x];
                     if ((p >>> 24) == 0) continue;
                     float u = x * step, v = y * step;
-                    batch.quad(project(facePoint(f, u, v)), project(facePoint(f, u + step, v)),
-                            project(facePoint(f, u + step, v + step)), project(facePoint(f, u, v + step)),
+                    batch.quad(project(facePoint(f, u, v), top), project(facePoint(f, u + step, v), top),
+                            project(facePoint(f, u + step, v + step), top), project(facePoint(f, u, v + step), top),
                             shade(p | 0xFF000000, SHADE[f]));
                 }
-        }
-        for (int f = 0; f < 6; f++) if (faceVisible(f)) outline(batch, f, 1f, 0x60FFFFFF);
-        int hover = dragging == 0 && inPreview(mouseX, mouseY) ? faceAt(mouseX, mouseY) : -1;
-        if (hover >= 0 && (allFaces() || hover != face)) outline(batch, hover, 1.5f, 0xFFFFFFFF);
-        boolean all = allFaces();
-        for (int f = 0; f < 6; f++) {
-            if (!linked[f] || !faceVisible(f)) continue;
-            if (all) outline(batch, f, 1.5f, 0xFF55FF55);
-            else outline(batch, f, f == face ? 2f : 1.5f, f == face ? 0xFFFFFF00 : 0xFF55DDFF);
         }
     }
 
@@ -1244,6 +1254,25 @@ public class PaintScreen extends Screen {
                 batch.fill(canvasX + x * cell, canvasY + y * cell, canvasX + (x + 1) * cell, canvasY + (y + 1) * cell, pastedColor(i));
         }
         outlineCells(batch, start[0], start[1], start[0] + clipboard.w, start[1] + clipboard.h, 0xFFFFFF00);
+    }
+
+    private void drawTiles(QuadBatch batch, int[] pixels, int top) {
+        int tile = prevSize / 3, pv = tile / N;
+        batch.fill(prevX - 1, top - 1, prevX + tile * 3 + 1, top + tile * 3 + 1, 0xFF000000);
+        if (liquid) {
+            // a stripy background so you can see how see-through the liquid will be
+            for (int i = 0; i < tile * 3; i += 8)
+                batch.fill(prevX + i, top, prevX + Math.min(i + 4, tile * 3), top + tile * 3, 0xFFD0D0D0);
+        }
+        for (int ty = 0; ty < 3; ty++)
+            for (int tx = 0; tx < 3; tx++)
+                for (int y = 0; y < N; y++)
+                    for (int x = 0; x < N; x++) {
+                        int p = pixels[y * N + x];
+                        if ((p >>> 24) == 0) continue;
+                        int ox = prevX + tx * tile + x * pv, oy = top + ty * tile + y * pv;
+                        batch.fill(ox, oy, ox + pv, oy + pv, p);
+                    }
     }
 
     @Override
@@ -1370,57 +1399,49 @@ public class PaintScreen extends Screen {
         if (shape != null) {
             ctx.text(font, "Other side", prevX, canvasY, 0xFFAAAAAA, false);
             batch.fill(prevX, prevY, prevX + prevSize, prevY + prevSize, 0x40000000);
+            if (showsOriginal()) batch.fill(prevX, originalY, prevX + prevSize, originalY + prevSize, 0x40000000);
             drawShape(batch, shape, pixels, new View(prevX, prevY, prevSize, sYaw + 180, sPitch, shapeBounds(shape)), false, mouseX, mouseY);
-            int ty = prevY + prevSize + 3;
+            if (showsOriginal()) drawShape(batch, shape, original, new View(prevX, originalY, prevSize, sYaw, sPitch, shapeBounds(shape)), false, mouseX, mouseY);
+            int ty = textY;
             String[] help = {"Click the model", "to paint on it.", "Drag empty space", "or right-drag", "to spin it."};
-            for (int i = 0; i < help.length && ty + i * 9 + 9 <= doneBtn.getY(); i++)
+            for (int i = 0; i < help.length && ty + i * 9 + 9 <= statusY; i++)
                 ctx.text(font, help[i], prevX, ty + i * 9, i < 2 ? 0xFFFFFF55 : 0xFF777777, false);
         } else if (faces > 1) {
             ctx.text(font, "3D preview", prevX, canvasY, 0xFFAAAAAA, false);
             batch.fill(prevX, prevY, prevX + prevSize, prevY + prevSize, 0x40000000);
+            if (showsOriginal()) batch.fill(prevX, originalY, prevX + prevSize, originalY + prevSize, 0x40000000);
             if (block.model == null) drawCube(batch, mouseX, mouseY);
-            else drawShape(batch, block.model, PaintKeys.toImage(key, pixels), previewView(), false, mouseX, mouseY);
-            int ty = prevY + prevSize + 3;
+            else drawShape(batch, block.model, PaintKeys.toImage(key, pixels), previewView(prevY), false, mouseX, mouseY);
+            if (showsOriginal()) {
+                if (block.model == null) drawFaces(batch, original, originalY);
+                else drawShape(batch, block.model, original, previewView(originalY), false, mouseX, mouseY);
+            }
+            int ty = textY;
             String editing = flat ? "Same on every side" : allFaces() ? "Editing: all faces" : "Editing: " + linkedNames();
             int ly = ty;
             for (var line : font.split(Component.literal(editing), Math.max(60, width - prevX - 4))) {
+                if (ly + 9 > statusY) break;
                 ctx.text(font, line, prevX, ly, allFaces() ? 0xFF55FF55 : 0xFFFFFF55, false);
                 ly += 9;
             }
             String[] help = flat ? new String[]{"Drag to spin"} : new String[]{"Drag to spin,", "click a face to edit,", "shift-click for several"};
             if (block.kind == BlockShape.Kind.PARTIAL) help = new String[]{help[0], help[1], help[2], "Dark pixels don't show"};
-            for (int i = 0; i < help.length && ly + 2 + i * 9 + 9 <= doneBtn.getY(); i++)
+            for (int i = 0; i < help.length && ly + 2 + i * 9 + 9 <= statusY; i++)
                 ctx.text(font, help[i], prevX, ly + 2 + i * 9, 0xFF777777, false);
             int hf = dragging == 0 && inPreview(mouseX, mouseY) ? faceAt(mouseX, mouseY) : -1;
             if (hf >= 0) ctx.setTooltipForNextFrame(font, Component.literal(PaintKeys.FACE_NAMES[hf] + " face"), mouseX, mouseY);
         } else {
             // tiled preview (3x3) so you can see how it repeats
             ctx.text(font, "Preview", prevX, canvasY, 0xFFAAAAAA, false);
-            int pv = 2, tile = N * pv;
-            batch.fill(prevX - 1, prevY - 1, prevX + tile * 3 + 1, prevY + tile * 3 + 1, 0xFF000000);
-            if (liquid) {
-                // a stripy background so you can see how see-through the liquid will be
-                for (int i = 0; i < tile * 3; i += 8)
-                    batch.fill(prevX + i, prevY, prevX + Math.min(i + 4, tile * 3), prevY + tile * 3, 0xFFD0D0D0);
-            }
-            for (int ty = 0; ty < 3; ty++)
-                for (int tx = 0; tx < 3; tx++)
-                    for (int y = 0; y < N; y++)
-                        for (int x = 0; x < N; x++) {
-                            int p = pixels[y * N + x];
-                            if ((p >>> 24) == 0) continue;
-                            int ox = prevX + tx * tile + x * pv, oy = prevY + ty * tile + y * pv;
-                            batch.fill(ox, oy, ox + pv, oy + pv, p);
-                        }
+            drawTiles(batch, pixels, prevY);
+            if (showsOriginal()) drawTiles(batch, original, originalY);
         }
 
         if (liquid) {
-            int ty = prevY + tile3() + 6;
-            ctx.text(font, "Drag the bar under", prevX, ty, 0xFF777777, false);
-            ctx.text(font, "the colours to set", prevX, ty + 10, 0xFF777777, false);
-            ctx.text(font, "how see-through", prevX, ty + 20, 0xFF777777, false);
-            ctx.text(font, "it is", prevX, ty + 30, 0xFF777777, false);
+            String[] help = {"Drag the bar under", "the colours to set", "how see-through", "it is"};
+            for (int i = 0; i < help.length && textY + i * 10 + 9 <= statusY; i++) ctx.text(font, help[i], prevX, textY + i * 10, 0xFF777777, false);
         }
+        drawMatch(ctx);
         int used = Math.max(canvasY + cell * N + 2, palY + 6 * 13 + 14);
         if (used < height - 11)
             ctx.centeredText(font, Component.literal(pasting ? "Click = paste  |  Esc = cancel"
@@ -1431,10 +1452,6 @@ public class PaintScreen extends Screen {
                     : tabbed
                     ? "Right-click = pick colour  |  1-6 = faces, shift = several, A = all"
                     : "Right-click a pixel = pick its colour").withStyle(ChatFormatting.DARK_GRAY), middle, height - 10, 0xFFFFFFFF);
-    }
-
-    private static int tile3() {
-        return N * 2 * 3;
     }
 
     // hooks for the automated in-game test

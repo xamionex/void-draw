@@ -86,7 +86,7 @@ public final class ClientPaints {
     /** Liquids always use the texture of their painting, so without one they need their normal look there. */
     private static void uploadNormalLiquids() {
         if (ClientOptions.is(PaintOption.HIDE_UNPAINTED_BLOCKS)) return;
-        uploadNormalLiquid(Blocks.WATER, "water_still", 0xFF3F76E4);
+        uploadNormalLiquid(Blocks.WATER, "water_still", OriginalTexture.WATER);
         uploadNormalLiquid(Blocks.LAVA, "lava_still", -1);
     }
 

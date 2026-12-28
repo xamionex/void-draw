@@ -42,7 +42,7 @@ public abstract class LivingEntityRendererMixin {
             target = "Lnet/minecraft/client/renderer/SubmitNodeCollector;submitModel(Lnet/minecraft/client/model/Model;Ljava/lang/Object;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/rendertype/RenderType;IIILnet/minecraft/client/renderer/texture/UvMapping;I)V"))
     private void paintedvoid$drawPainting(SubmitNodeCollector collector, Model<Object> model, Object modelState, PoseStack pose, RenderType type, int light, int overlay,
                                           int tint, UvMapping uv, int outline, Operation<Void> original, @Local(argsOnly = true) LivingEntityRenderState state) {
-        if (MobShape.isCapturing()) MobShape.capture(model, modelState, pose, getTextureLocation(state));
+        if (MobShape.isCapturing()) MobShape.capture(model, modelState, pose, getTextureLocation(state), tint);
         else if (!MobRender.submit(collector, model, modelState, state, pose, getTextureLocation(state), light, overlay, outline))
             original.call(collector, model, modelState, pose, type, light, overlay, tint, uv, outline);
     }

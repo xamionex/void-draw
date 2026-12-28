@@ -72,6 +72,14 @@ public final class PaintedBlockModel implements BlockStateModel {
         return out;
     }
 
+    /** All sides, but first the ones on the outside of the block. */
+    static List<BakedQuad> quadsOutsideFirst(BlockStateModelPart p) {
+        List<BakedQuad> out = new ArrayList<>();
+        for (Direction d : Direction.values()) out.addAll(p.getQuads(d));
+        out.addAll(p.getQuads(null));
+        return out;
+    }
+
     static List<BakedQuad> allQuads(BlockStateModelPart p) {
         List<BakedQuad> out = new ArrayList<>(p.getQuads(null));
         for (Direction d : Direction.values()) out.addAll(p.getQuads(d));

@@ -44,6 +44,7 @@ public class PaintedVoid implements ModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(Payloads.FindImports.ID, Payloads.FindImports.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.RunImport.ID, Payloads.RunImport.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.SetOption.ID, Payloads.SetOption.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(Payloads.SetNamedOption.ID, Payloads.SetNamedOption.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.Repaint.ID, Payloads.Repaint.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.CancelPaint.ID, Payloads.CancelPaint.CODEC);
 
@@ -95,6 +96,10 @@ public class PaintedVoid implements ModInitializer {
         });
         ServerPlayNetworking.registerGlobalReceiver(Payloads.RunImport.ID, (payload, ctx) -> {
             if (paintServer != null) paintServer.onImport(ctx.player(), payload.world());
+        });
+        ServerPlayNetworking.registerGlobalReceiver(Payloads.SetNamedOption.ID, (payload, ctx) -> {
+            if (paintServer == null || !paintServer.canChangeOptions(ctx.player())) return;
+            for (PaintOption o : PaintOption.values()) if (o.id().equals(payload.option())) paintServer.setOption(o, payload.value());
         });
         ServerPlayNetworking.registerGlobalReceiver(Payloads.SetOption.ID, (payload, ctx) -> {
             if (paintServer != null && paintServer.canChangeOptions(ctx.player())) paintServer.setOption(payload.option(), payload.value());

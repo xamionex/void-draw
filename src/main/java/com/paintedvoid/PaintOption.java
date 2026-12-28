@@ -8,7 +8,11 @@ public enum PaintOption {
     DRAW_MOBS(true),
     INVULNERABLE_MOBS(true),
     HIDE_UNPAINTED_BLOCKS(true),
-    HIDE_UNPAINTED_MOBS(true);
+    HIDE_UNPAINTED_MOBS(true),
+    // older versions go by the order, so new ones have to be last
+    /** Only clients know the normal textures, so they check both of these (see Match). */
+    MATCH_COLORS(false),
+    MATCH_OUTLINES(false);
 
     public final boolean byDefault;
 

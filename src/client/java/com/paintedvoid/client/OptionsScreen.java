@@ -11,7 +11,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.OptionsSubScreen;
 import net.minecraft.network.chat.Component;
 
-/** The options of the world, opened from the pause menu or Mod Menu. Everyone can look at them, but only the host and operators can change them. */
+/** The options of this player, and below them the ones of the world. Everyone can look at those, but only the host and operators can change them. */
 public class OptionsScreen extends OptionsSubScreen {
     public OptionsScreen(Screen parent) {
         super(parent, Minecraft.getInstance().options, Component.translatable("options.paintedvoid.title"));
@@ -19,6 +19,12 @@ public class OptionsScreen extends OptionsSubScreen {
 
     @Override
     protected void addOptions() {
+        list.addHeader(Component.translatable("options.paintedvoid.personal"));
+        CycleButton<Boolean> original = CycleButton.onOffBuilder(PersonalOptions.showOriginal()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.show_original"),
+                (b, value) -> PersonalOptions.setShowOriginal(value));
+        original.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.show_original.description")));
+        list.addBig(original);
+
         boolean inWorld = minecraft.getConnection() != null && ClientPlayNetworking.canSend(Payloads.SetOption.ID);
         boolean editable = inWorld && ClientOptions.editable();
         list.addHeader(Component.translatable("options.paintedvoid." + (editable ? "everyone" : inWorld ? "host_only" : "no_world")));
@@ -28,7 +34,7 @@ public class OptionsScreen extends OptionsSubScreen {
             CycleButton<Boolean> button = CycleButton.onOffBuilder(ClientOptions.is(o)).create(0, 0, 310, 20, Component.translatable(name),
                     (b, value) -> ClientOptions.change(o, value));
             button.setTooltip(Tooltip.create(Component.translatable(name + ".description")));
-            button.active = editable;
+            button.active = editable && ClientOptions.isKnown(o);
             list.addBig(button);
         }
         if (!ClientPlayNetworking.canSend(Payloads.FindImports.ID)) return;

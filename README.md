@@ -14,17 +14,29 @@ Scroll to change the size of the brush. With the Select tool, drag a box over so
 
 The history on the left has the faces of everything that was painted in this world, newest first. Search for one by its name. Click it, then **Copy**, and put it on what you are painting with **Ctrl+V**. **Delete** only takes it off your list, the painting stays in the world. In small windows, the History button switches between the list and the tools.
 
+Below the preview you see how it normally looks, turned the same way. **Original** hides it.
+
 ![Painting a cow](screenshots/painting-mob.png)
 
 ## Options
 
-Each world has its own options. While you are in it, open the pause menu and click **Void Draw...**, or use the settings button in [Mod Menu](https://modrinth.com/mod/modmenu). `/paintedvoid option` works too. Only the host and operators can change them.
+Open the pause menu and click **Void Draw...**, or use the settings button in [Mod Menu](https://modrinth.com/mod/modmenu).
+
+This one is only for you:
+
+- **Show Original** (on): shows the normal look of what you paint below the preview.
+
+The others are different in each world. Only the host and operators can change them, here or with `/paintedvoid option`:
 
 - **Invulnerable While Drawing** (on): players can't be hurt while they have the painter open.
 - **Must Draw Mobs** (on): the painter opens when a player and a mob hurt each other, and the first time a player looks at a mob up close. After that, look at it and press **K**. Mobs hold still while they are drawn. All of the mob options also count for boats.
 - **Mobs Invulnerable While Drawn** (on): nobody can hurt a mob while someone is drawing it.
 - **Hide Unpainted Blocks** (on): turn it off to give unpainted blocks, items, liquids and armour their normal look.
 - **Hide Unpainted Mobs** (on): the same for mobs, when they must be drawn.
+- **Required Match: Colors** (off): a painting needs colors like the original in about the same places. Single pixels don't matter.
+- **Required Match: Outlines** (off): a painting needs about the same shape as the original, and its strongest lines. They can be a few pixels off. For whole blocks that's lines like the spots of an ore, for items, mobs and other shapes mostly which parts are painted.
+
+With a required match, the painter shows how close you are, and **Done** works from 60%.
 
 ## Paintings of other worlds
 
@@ -34,7 +46,7 @@ The host can bring over the paintings of another world: open the options, click 
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-draw-1.9.2+26.4.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-draw-2.0.0+26.4.1.jar`** from the [latest release](../../releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
 3. Start Minecraft with the **Fabric 26.4.1** profile.
 

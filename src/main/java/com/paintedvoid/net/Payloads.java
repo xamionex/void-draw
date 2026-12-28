@@ -84,7 +84,16 @@ public final class Payloads {
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 
-    /** Client -> server: change an option. Only works for the host and operators. */
+    /** Client -> server: change an option. Only works for the host and operators. By name, so that servers can ignore the ones they don't know. */
+    public record SetNamedOption(String option, boolean value) implements CustomPacketPayload {
+        public static final Type<SetNamedOption> ID = id("set_option_2");
+        public static final StreamCodec<RegistryFriendlyByteBuf, SetNamedOption> CODEC = StreamCodec.ofMember(
+                (p, buf) -> { buf.writeUtf(p.option); buf.writeBoolean(p.value); },
+                buf -> new SetNamedOption(buf.readUtf(), buf.readBoolean()));
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    /** Client -> server: the same from versions before 2.0.0. */
     public record SetOption(PaintOption option, boolean value) implements CustomPacketPayload {
         public static final Type<SetOption> ID = id("set_option");
         public static final StreamCodec<RegistryFriendlyByteBuf, SetOption> CODEC = StreamCodec.ofMember(
