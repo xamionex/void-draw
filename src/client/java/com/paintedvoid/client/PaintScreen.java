@@ -171,7 +171,7 @@ public class PaintScreen extends Screen {
                 copySprite(s, out, 0);
                 return out;
             }
-            if (ChestShape.isChest(BuiltInRegistries.BLOCK.getValue(key))) return ChestShape.reference(BuiltInRegistries.BLOCK.getValue(key));
+            ModelShape special = ModelShape.of(BuiltInRegistries.BLOCK.getValue(key));
             List<BlockStateModelPart> parts = PaintedBlockModel.unpaintedParts(BlockShape.displayState(BuiltInRegistries.BLOCK.getValue(key)));
             TextureAtlasSprite particle = null;
             TextureAtlasSprite[] perFace = new TextureAtlasSprite[6];
@@ -182,10 +182,15 @@ public class PaintScreen extends Screen {
                 }
                 for (BakedQuad q : p.getQuads(null)) if (perFace[q.direction().ordinal()] == null) perFace[q.direction().ordinal()] = q.materialInfo().sprite();
             }
+            if (special != null && perFace[0] == null && parts.stream().allMatch(p -> PaintedBlockModel.allQuads(p).isEmpty())) return special.reference();
             if (particle == null) return null;
             for (int f = 0; f < faces; f++) {
                 TextureAtlasSprite s = faces == 1 ? particle : (perFace[f] != null ? perFace[f] : particle);
                 copySprite(s, out, f * P);
+            }
+            if (special != null) {
+                int[] model = special.reference();
+                for (int i = 0; i < out.length; i++) if (model[i] != 0) out[i] = model[i];
             }
             return out;
         } catch (Exception e) {

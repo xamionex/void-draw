@@ -30,7 +30,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -147,16 +147,16 @@ public class PaintedVoidClient implements ClientModInitializer {
         client.gui.setScreen(new PaintScreen(key, mob));
     }
 
-    /** The mob under the crosshair, if mobs are drawn at all. */
-    private static Mob targetedMob(Minecraft client) {
-        return ClientOptions.is(PaintOption.DRAW_MOBS) && client.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof Mob mob
-                && ClientPlayNetworking.canSend(Payloads.PaintMob.ID) ? mob : null;
+    /** The mob or boat under the crosshair, if mobs are drawn at all. */
+    private static Entity targetedMob(Minecraft client) {
+        return ClientOptions.is(PaintOption.DRAW_MOBS) && client.hitResult instanceof EntityHitResult hit && PaintKeys.isMobOrBoat(hit.getEntity())
+                && ClientPlayNetworking.canSend(Payloads.PaintMob.ID) ? hit.getEntity() : null;
     }
 
     /** The first time you look at a kind of mob that nobody has painted yet, the painter opens on its own. */
     private static void lookAtMob(Minecraft client) {
         if (client.player == null || client.player.isSpectator() || client.gui.screen() != null) return;
-        Mob mob = targetedMob(client);
+        Entity mob = targetedMob(client);
         Identifier key = mob == null ? null : PaintKeys.of(mob);
         if (key == null || ClientPaints.get(key) != null || !seenMobs.add(key)) return;
         ClientPlayNetworking.send(new Payloads.PaintMob(mob.getId(), true));
@@ -165,7 +165,7 @@ public class PaintedVoidClient implements ClientModInitializer {
     /** The keybind re-paints the mob you are looking at, what you hold, or the block you are looking at when your hand is empty. */
     private static void requestRepaint(Minecraft client) {
         if (client.player == null || client.level == null) return;
-        Mob mob = targetedMob(client);
+        Entity mob = targetedMob(client);
         if (mob != null) {
             ClientPlayNetworking.send(new Payloads.PaintMob(mob.getId(), false));
             return;

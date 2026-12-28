@@ -16,6 +16,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -53,7 +55,7 @@ public final class PaintServer {
     private final Map<Identifier, Integer> mobWidths = new HashMap<>();
     private final EnumSet<PaintOption> options = EnumSet.noneOf(PaintOption.class);
     /** The mob that made the painter open, or will once it's next in the queue. */
-    private final Map<UUID, Map<Identifier, Mob>> models = new HashMap<>();
+    private final Map<UUID, Map<Identifier, Entity>> models = new HashMap<>();
     /** Mobs that hold still because someone is painting them. */
     private final Map<UUID, Model> posing = new HashMap<>();
     /** Mobs that a player's game can't show in the painter, for example because another mod draws them in its own way. */
@@ -78,7 +80,7 @@ public final class PaintServer {
     }
 
     /** @param movement how the mob was moving before, because others can push it around while it holds still */
-    private record Model(Mob mob, Vec3 movement) {}
+    private record Model(Entity mob, Vec3 movement) {}
 
     public PaintServer(MinecraftServer server) {
         this.server = server;
@@ -265,8 +267,9 @@ public final class PaintServer {
         stopPainting(id);
         reservedBy.put(key, id);
         active.put(id, key);
-        Mob mob = PaintKeys.isMobKey(key) ? models.getOrDefault(id, Map.of()).get(key) : null;
-        if (mob != null && mob.isAlive()) {
+        Entity mob = PaintKeys.isMobKey(key) ? models.getOrDefault(id, Map.of()).get(key) : null;
+        // a boat that someone sits in keeps going
+        if (mob != null && mob.isAlive() && (mob instanceof Mob || !mob.hasPassenger(e -> e instanceof Player))) {
             posing.put(id, new Model(mob, mob.getDeltaMovement()));
             if (mob instanceof Creeper creeper) creeper.setSwellDir(-1); // or it keeps swelling on everyone's screen
         }
@@ -332,7 +335,7 @@ public final class PaintServer {
     // ---------------------------------------------------------------- mobs
 
     /** Asks to paint this mob if nobody has yet. With the re-paint key it opens for painted ones too. */
-    private void requestMob(ServerPlayer player, Mob mob, boolean byKey) {
+    private void requestMob(ServerPlayer player, Entity mob, boolean byKey) {
         if (!is(PaintOption.DRAW_MOBS) || player.isSpectator()) return;
         Identifier key = PaintKeys.of(mob);
         UUID id = player.getUUID();
@@ -345,12 +348,15 @@ public final class PaintServer {
     /** A player looks at a mob, either for the first time or while pressing the re-paint key. */
     public void onPaintMob(ServerPlayer player, int entity, boolean automatic) {
         // a bit further than anyone can reach, because the mob may have moved since
-        if (player.level().getEntity(entity) instanceof Mob mob && mob.isAlive() && player.isWithinEntityInteractionRange(mob, 3))
+        Entity mob = player.level().getEntity(entity);
+        if (mob != null && PaintKeys.isMobOrBoat(mob) && mob.isAlive() && player.isWithinEntityInteractionRange(mob, 3))
             requestMob(player, mob, !automatic);
     }
 
-    public void onAttack(ServerPlayer player, Entity target) {
-        if (target instanceof Mob mob) requestMob(player, mob, false);
+    /** @return whether the attack counts. For mobs, onDamage decides that. */
+    public boolean onAttack(ServerPlayer player, Entity target) {
+        if (PaintKeys.isMobOrBoat(target)) requestMob(player, target, false);
+        return !(target instanceof AbstractBoat && is(PaintOption.INVULNERABLE_MOBS) && isPosing(target));
     }
 
     /** Is someone painting this mob, or one that rides with it? */

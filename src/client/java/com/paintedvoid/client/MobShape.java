@@ -8,8 +8,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.entity.AbstractBoatRenderer;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.client.renderer.entity.state.BoatRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -57,7 +59,7 @@ public final class MobShape {
         if (client.level == null) return null;
         try {
             Entity entity = client.level.getEntity(entityId);
-            if (!(entity instanceof Mob mob) || !key.equals(PaintKeys.of(mob))) {
+            if (entity == null || !key.equals(PaintKeys.of(entity))) {
                 // it's gone already, any other one will do
                 entity = PaintKeys.mobType(key).create(client.level, EntitySpawnReason.LOAD);
                 if (entity != null) entity.setId(-1); // it needs one to be drawn
@@ -73,17 +75,22 @@ public final class MobShape {
 
     @SuppressWarnings("unchecked")
     private static <T extends Entity, S extends EntityRenderState> @Nullable Body body(EntityRenderer<T, S> renderer, Entity entity) {
-        if (!(renderer instanceof LivingEntityRenderer<?, ?, ?>)) return null;
+        if (!(renderer instanceof LivingEntityRenderer<?, ?, ?>) && !(renderer instanceof AbstractBoatRenderer)) return null;
         S state = renderer.createRenderState((T) entity, 1f);
-        if (!(state instanceof LivingEntityRenderState s)) return null;
-        s.bodyRot = s.yRot = s.xRot = 0;
-        s.walkAnimationPos = s.walkAnimationSpeed = 0;
-        s.deathTime = 0;
-        s.scale = 1;
-        s.pose = Pose.STANDING;
-        s.isInvisible = s.isFullyFrozen = s.isUpsideDown = s.isAutoSpinAttack = false;
-        s.nameTag = null;
-        s.leashStates = null;
+        if (state instanceof LivingEntityRenderState s) {
+            s.bodyRot = s.yRot = s.xRot = 0;
+            s.walkAnimationPos = s.walkAnimationSpeed = 0;
+            s.deathTime = 0;
+            s.scale = 1;
+            s.pose = Pose.STANDING;
+            s.isFullyFrozen = s.isUpsideDown = s.isAutoSpinAttack = false;
+        } else if (state instanceof BoatRenderState s) {
+            s.yRot = s.hurtTime = s.bubbleAngle = 0;
+            s.rowingTimeLeft = s.rowingTimeRight = 0;
+        } else return null;
+        state.isInvisible = false;
+        state.nameTag = null;
+        state.leashStates = null;
         captured = null;
         capturing = true;
         try {

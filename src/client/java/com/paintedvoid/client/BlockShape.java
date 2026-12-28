@@ -61,7 +61,7 @@ public final class BlockShape {
     /** Models can change when resources are loaded. */
     static synchronized void clearCache() {
         CACHE.clear();
-        ChestShape.clearCache();
+        ModelShape.clearCache();
     }
 
     public boolean uses(int face, int x, int y) {
@@ -76,12 +76,16 @@ public final class BlockShape {
     private record Side(BakedQuad quad, int face, float[][] uv) {}
 
     private static BlockShape create(Block block) {
-        if (ChestShape.isChest(block))
-            return new BlockShape(Kind.PARTIAL, ShapeModel.block(List.of(ChestShape.outside())), ChestShape.used(), Direction.NORTH.ordinal());
         BitSet all = new BitSet(TOTAL);
         all.set(0, TOTAL);
         BlockShape cube = new BlockShape(Kind.CUBE, null, all, 1);
         List<Side> main = sides(displayState(block));
+        ModelShape special = ModelShape.of(block);
+        if (special != null && main.isEmpty()) {
+            BitSet used = special.used();
+            if (used.cardinality() == TOTAL) return cube;
+            return new BlockShape(used.cardinality() > MANY_PIXELS ? Kind.PARTIAL : Kind.SOLID, ShapeModel.block(List.of(special.outside())), used, Direction.NORTH.ordinal());
+        }
         if (main.isEmpty() || isCube(main)) return cube;
 
         BitSet mainPixels = pixels(main);
@@ -111,8 +115,15 @@ public final class BlockShape {
             missing.andNot(best);
             pieces.add(faces(looks.get(best)));
         }
+        List<ShapeModel.Face> whole = faces(main);
+        if (special != null) {
+            // bells hang in a normal model
+            used.or(special.used());
+            whole.addAll(special.outside());
+            pieces.getFirst().addAll(special.outside());
+        }
         if (used.cardinality() > MANY_PIXELS || pieces.size() > MAX_PIECES)
-            return new BlockShape(Kind.PARTIAL, ShapeModel.block(List.of(faces(main))), used, largestFace(used));
+            return new BlockShape(Kind.PARTIAL, ShapeModel.block(List.of(whole)), used, largestFace(used));
         return new BlockShape(Kind.SOLID, ShapeModel.block(pieces), used, main.getFirst().face);
     }
 

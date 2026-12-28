@@ -228,7 +228,7 @@ public final class ShapeModel {
         return new float[]{v.x * 16f, v.y * 16f, v.z * 16f};
     }
 
-    private static float[] normal(float[][] p) {
+    static float[] normal(float[][] p) {
         float ax = p[1][0] - p[0][0], ay = p[1][1] - p[0][1], az = p[1][2] - p[0][2];
         float bx = p[2][0] - p[0][0], by = p[2][1] - p[0][1], bz = p[2][2] - p[0][2];
         float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;

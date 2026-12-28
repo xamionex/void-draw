@@ -7,7 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.ExternalTextureProvider;
 import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.block.Block;
 
 import java.util.Arrays;
 import java.util.HashMap;
@@ -45,9 +45,10 @@ public final class ShapeTextures {
         return ClientPaints.get(key) == null ? null : texture(key, "mob", ClientPaints.width(key), px -> px);
     }
 
-    /** The painting of a chest, laid out for its model (see ChestShape), or null if it isn't painted. */
-    public static Identifier chest(Identifier key, ChestType type) {
-        return ClientPaints.get(key) == null ? null : texture(key, type.getSerializedName(), W, px -> ChestShape.texture(px, type));
+    /** The painting of a chest, head and so on, laid out for its model, or null if it isn't painted. */
+    static Identifier model(Block block, ModelShape.Piece piece) {
+        Identifier key = PaintKeys.of(block);
+        return ClientPaints.get(key) == null ? null : texture(key, piece.name(), piece.texW(), px -> ModelShape.of(block).texture(px, piece));
     }
 
     private static int[] region(int[] px, int v0, int h) {
@@ -80,13 +81,13 @@ public final class ShapeTextures {
 
     /** The painting changed, so its textures have to be made again. */
     static synchronized void forget(Identifier key) {
-        for (String part : new String[]{"leggings", "outer", "baby", "full", "mob", "single", "left", "right"}) {
-            Identifier id = id(key, part);
-            TextureResources texture = TEXTURES.remove(id);
-            if (texture == null) continue;
-            Minecraft.getInstance().getTextureManager().release(id);
-            texture.close();
-        }
+        Identifier all = id(key, "");
+        TEXTURES.entrySet().removeIf(e -> {
+            if (!e.getKey().getPath().startsWith(all.getPath())) return false;
+            Minecraft.getInstance().getTextureManager().release(e.getKey());
+            e.getValue().close();
+            return true;
+        });
     }
 
     public static synchronized void clear() {

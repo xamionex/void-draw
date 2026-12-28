@@ -7,7 +7,6 @@ import net.minecraft.client.model.Model;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.layers.*;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.entity.state.SulfurCubeRenderState;
 import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.renderer.pipeline.variant.EntityRenderPipelineVariant;
@@ -48,7 +47,7 @@ public final class MobRender {
     }
 
     /** Draws the body of a mob. @return false if it has its normal look */
-    public static <S> boolean submit(SubmitNodeCollector collector, Model<? super S> model, S modelState, LivingEntityRenderState state,
+    public static <S> boolean submit(SubmitNodeCollector collector, Model<? super S> model, S modelState, EntityRenderState state,
                                      PoseStack pose, Identifier normalTexture, int light, int overlay, int outline) {
         Identifier key = changed(state);
         if (key == null) return false;

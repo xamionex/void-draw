@@ -6,10 +6,12 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -92,13 +94,18 @@ public final class PaintKeys {
     private static final String MOB = "mob/", BABY = "mob_baby/";
 
     /**
-     * The key of a kind of mob. Babies have one of their own, because their textures are laid out differently.
-     * @return null for the ender dragon, which isn't drawn like other mobs
+     * The key of a kind of mob or boat. Babies have one of their own, because their textures are laid out differently.
+     * @return null for everything else, and for the ender dragon, which isn't drawn like other mobs
      */
-    public static Identifier of(Mob mob) {
-        if (mob instanceof EnderDragon) return null;
-        Identifier id = EntityType.getKey(mob.getType());
-        return Identifier.fromNamespaceAndPath(id.getNamespace(), (mob.isBaby() ? BABY : MOB) + id.getPath());
+    public static Identifier of(Entity entity) {
+        if (!isMobOrBoat(entity) || entity instanceof EnderDragon) return null;
+        Identifier id = EntityType.getKey(entity.getType());
+        return Identifier.fromNamespaceAndPath(id.getNamespace(), (entity instanceof Mob mob && mob.isBaby() ? BABY : MOB) + id.getPath());
+    }
+
+    /** Boats are painted in the same way as mobs. */
+    public static boolean isMobOrBoat(Entity entity) {
+        return entity instanceof Mob || entity instanceof AbstractBoat;
     }
 
     public static boolean isMobKey(Identifier key) {

@@ -63,8 +63,7 @@ public class PaintedVoid implements ModInitializer {
         });
 
         AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) -> {
-            if (paintServer != null && player instanceof ServerPlayer sp) paintServer.onAttack(sp, entity);
-            return InteractionResult.PASS;
+            return paintServer == null || !(player instanceof ServerPlayer sp) || paintServer.onAttack(sp, entity) ? InteractionResult.PASS : InteractionResult.FAIL;
         });
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> paintServer == null || paintServer.onDamage(entity, source));
 
