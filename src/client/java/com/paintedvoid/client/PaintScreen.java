@@ -80,8 +80,12 @@ public class PaintScreen extends Screen {
     private static float traceOpacity = 0.5f;
 
     /** Copied pixels. They stay after the painter closes, so they can go on something else. */
-    private record Clip(int w, int h, int[] px) {}
-    private static Clip clipboard;
+    private static Picture clipboard;
+    /** What was copied last in the painter. */
+    private static Picture copied;
+    /** Can other programs see it too? Then what's in the clipboard of the computer is never older. */
+    private static boolean shared = true;
+    private static final int MAX_PASTE = 256;
 
     /** Selected pixels, from (x1, y1) up to but not including (x2, y2). On 3D shapes they're on one side, otherwise that's null. */
     private record Selection(int x1, int y1, int x2, int y2, ShapeModel.Face side) {}
@@ -122,6 +126,11 @@ public class PaintScreen extends Screen {
     private int selectX, selectY; // where the selection started
     /** The copied pixels follow the mouse until you click. */
     private boolean pasting;
+    /** The size to paste with, or 0 for one that fits, and the width divided by the height. */
+    private int pasteW, pasteH;
+    private double pasteRatio;
+    /** What's pasted in that size, and what it was made from. */
+    private Picture pasted, pastedFrom;
     private double lastMouseX, lastMouseY;
     private float hue = 0.33f, sat = 0.6f, val = 0.7f;
     private int color = 0xFF000000;
@@ -129,7 +138,7 @@ public class PaintScreen extends Screen {
     private float opacity = 1f; // liquids only: how see-through the brush paints
     private float yaw = -35f, pitch = 28f;
 
-    private final HistoryPanel history = new HistoryPanel(e -> clipboard = new Clip(e.w(), e.h(), e.px()));
+    private final HistoryPanel history = new HistoryPanel(e -> copy(new Picture(e.w(), e.h(), e.px())));
     private final EffectsPanel effects = new EffectsPanel(this::setEffects);
     /** Is there room for the effects next to everything else? Otherwise they take the place of the preview while they're open. */
     private boolean roomyEffects;
@@ -784,14 +793,61 @@ public class PaintScreen extends Screen {
         int w = s.x2 - s.x1, h = s.y2 - s.y1, row = shape == null ? N : shape.texW, o = shape == null ? off() : 0;
         int[] px = new int[w * h];
         for (int y = 0; y < h; y++) System.arraycopy(pixels, o + (s.y1 + y) * row + s.x1, px, y * w, w);
-        clipboard = new Clip(w, h, px);
+        copy(new Picture(w, h, px));
+    }
+
+    private static void copy(Picture picture) {
+        clipboard = copied = picture;
+        shared = SystemClipboard.write(picture);
+    }
+
+    /** What was copied last, in the game or in any other program. Without a picture there, it's still the last one from before. */
+    private void startPasting() {
+        Picture found = shared ? SystemClipboard.read() : null;
+        if (found != null) clipboard = found.looksLike(copied) ? copied : found;
+        pasting = clipboard != null;
+        pasteW = pasteH = 0;
+        if (pasting) pasteRatio = (double) clipboard.w() / clipboard.h();
+    }
+
+    /** What's pasted, in the size that was chosen. Before that, pictures from outside that are too big for this many pixels are made smaller. */
+    private Picture pasted(int w, int h) {
+        int toW = pasteW, toH = pasteH;
+        if (toW == 0) {
+            double scale = clipboard == copied ? 1 : Math.min(1, Math.min((double) w / clipboard.w(), (double) h / clipboard.h()));
+            toW = Math.max(1, (int) Math.round(clipboard.w() * scale));
+            toH = Math.max(1, (int) Math.round(clipboard.h() * scale));
+        }
+        if (pasted == null || pastedFrom != clipboard || pasted.w() != toW || pasted.h() != toH) {
+            pasted = clipboard.resized(toW, toH);
+            pastedFrom = clipboard;
+        }
+        return pasted;
+    }
+
+    /** Only the width with Shift and only the height with Ctrl. */
+    private void resizePaste(int steps) {
+        Picture now = pastedFrom == clipboard && pasted != null ? pasted : pasted(N, N);
+        pasteW = now.w();
+        pasteH = now.h();
+        if (minecraft.hasShiftDown()) pasteW = Math.clamp(pasteW + steps, 1, MAX_PASTE);
+        else if (minecraft.hasControlDown()) pasteH = Math.clamp(pasteH + steps, 1, MAX_PASTE);
+        else {
+            // the longer side goes in steps of one pixel, and the other one follows
+            int longest = Math.clamp(Math.max(pasteW, pasteH) + steps, 1, MAX_PASTE);
+            pasteW = Math.max(1, (int) Math.round(pasteRatio >= 1 ? longest : longest * pasteRatio));
+            pasteH = Math.max(1, (int) Math.round(pasteRatio >= 1 ? longest / pasteRatio : longest));
+            return;
+        }
+        pasteRatio = (double) pasteW / pasteH;
     }
 
     /** Where pasted pixels start: in the middle of the mouse, but they don't stick out if they fit. {x, y} */
     private int[] pasteStart(double x, double y, int x1, int y1, int x2, int y2) {
-        int fx = x2 - clipboard.w, fy = y2 - clipboard.h;
-        return new int[]{Math.clamp(centred(x, clipboard.w), Math.min(x1, fx), Math.max(x1, fx)),
-                Math.clamp(centred(y, clipboard.h), Math.min(y1, fy), Math.max(y1, fy))};
+        Picture p = pasted(x2 - x1, y2 - y1);
+        int fx = x2 - p.w(), fy = y2 - p.h();
+        return new int[]{Math.clamp(centred(x, p.w()), Math.min(x1, fx), Math.max(x1, fx)),
+                Math.clamp(centred(y, p.h()), Math.min(y1, fy), Math.max(y1, fy))};
     }
 
     private int[] pasteStart(double mx, double my) {
@@ -803,9 +859,9 @@ public class PaintScreen extends Screen {
         return pasteStart(uv[0], uv[1], f.uMin(), f.vMin(), f.uMax(), f.vMax());
     }
 
-    /** Only liquids can be partly see-through. */
+    /** Only liquids can be partly see-through. Needs pasteStart first, which chooses the size. */
     private int pastedColor(int i) {
-        int p = clipboard.px[i];
+        int p = pasted.px()[i];
         return liquid || p >>> 24 == 0 ? p : p | 0xFF000000;
     }
 
@@ -818,8 +874,8 @@ public class PaintScreen extends Screen {
         int[] start = f == null ? pasteStart(mx, my) : pasteStart(f, mx, my);
         int x1 = f == null ? 0 : f.uMin(), y1 = f == null ? 0 : f.vMin(), x2 = f == null ? N : f.uMax(), y2 = f == null ? N : f.vMax();
         int row = shape == null ? N : shape.texW, o = shape == null ? off() : 0;
-        for (int i = 0; i < clipboard.px.length; i++) {
-            int x = start[0] + i % clipboard.w, y = start[1] + i / clipboard.w, p = pastedColor(i);
+        for (int i = 0; i < pasted.px().length; i++) {
+            int x = start[0] + i % pasted.w(), y = start[1] + i / pasted.w(), p = pastedColor(i);
             if (x >= x1 && y >= y1 && x < x2 && y < y2 && p >>> 24 != 0) pixels[o + y * row + x] = p;
         }
         syncAll();
@@ -1140,12 +1196,12 @@ public class PaintScreen extends Screen {
 
     private void drawPaste(QuadBatch batch, View view, ShapeModel.Face f, int mouseX, int mouseY) {
         int[] start = pasteStart(f, mouseX, mouseY);
-        for (int i = 0; i < clipboard.px.length; i++) {
-            int u = start[0] + i % clipboard.w, v = start[1] + i / clipboard.w, p = pastedColor(i);
+        for (int i = 0; i < pasted.px().length; i++) {
+            int u = start[0] + i % pasted.w(), v = start[1] + i / pasted.w(), p = pastedColor(i);
             if (u < f.uMin() || v < f.vMin() || u >= f.uMax() || v >= f.vMax() || p >>> 24 == 0) continue;
             batch.quad(view.project(f.at(u, v)), view.project(f.at(u + 1, v)), view.project(f.at(u + 1, v + 1)), view.project(f.at(u, v + 1)), shade(p | 0xFF000000, f.shade));
         }
-        outline(batch, view, f, start[0], start[1], start[0] + clipboard.w, start[1] + clipboard.h, 0xFFFFFF00);
+        outline(batch, view, f, start[0], start[1], start[0] + pasted.w(), start[1] + pasted.h(), 0xFFFFFF00);
     }
 
     /** The preview of a canvas has another layout than its reference. */
@@ -1305,9 +1361,14 @@ public class PaintScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mx, double my, double dx, double dy) {
         if (super.mouseScrolled(mx, my, dx, dy) || history.mouseScrolled(mx, my, dy) || effects.contains(mx, my)) return true;
-        scrolled += dy; // touchpads scroll in small steps
+        // with Shift, some systems scroll sideways
+        scrolled += dy == 0 && pasting ? dx : dy; // touchpads scroll in small steps
         int steps = (int) scrolled;
         scrolled -= steps;
+        if (pasting) {
+            if (steps != 0) resizePaste(steps);
+            return true;
+        }
         if (tool == Tool.SPRAY) spraySize = Math.clamp(spraySize + steps, 1, MAX_BRUSH);
         else brushSize = Math.clamp(brushSize + steps, 1, MAX_BRUSH);
         refreshButtons();
@@ -1330,7 +1391,7 @@ public class PaintScreen extends Screen {
         int letter = event.shortcutKey(), number = event.key() - InputConstants.KEY_1;
         if (letter == 'z' && event.hasControlDown()) { undo(); return true; }
         if (event.isCopy()) { copy(); return true; }
-        if (event.isPaste()) { pasting = clipboard != null; return true; }
+        if (event.isPaste()) { startPasting(); return true; }
         if (shape != null && !pieceTabs.isEmpty() && number >= 0 && number < pieceTabs.size()) {
             selectPiece(number - 1);
             return true;
@@ -1420,12 +1481,12 @@ public class PaintScreen extends Screen {
 
     private void drawPaste(QuadBatch batch, int mouseX, int mouseY) {
         int[] start = pasteStart(mouseX, mouseY);
-        for (int i = 0; i < clipboard.px.length; i++) {
-            int x = start[0] + i % clipboard.w, y = start[1] + i / clipboard.w;
+        for (int i = 0; i < pasted.px().length; i++) {
+            int x = start[0] + i % pasted.w(), y = start[1] + i / pasted.w();
             if (x >= 0 && y >= 0 && x < N && y < N)
                 batch.fill(canvasX + x * cell, canvasY + y * cell, canvasX + (x + 1) * cell, canvasY + (y + 1) * cell, pastedColor(i));
         }
-        outlineCells(batch, start[0], start[1], start[0] + clipboard.w, start[1] + clipboard.h, 0xFFFFFF00);
+        outlineCells(batch, start[0], start[1], start[0] + pasted.w(), start[1] + pasted.h(), 0xFFFFFF00);
     }
 
     private void drawTiles(QuadBatch batch, int[] pixels, int top) {
@@ -1457,7 +1518,9 @@ public class PaintScreen extends Screen {
         Component name = PaintKeys.displayName(key);
         if (PaintKeys.topOf(key) != null && ClientPaints.separateHalves()) name = Component.empty().append(name).append(" (bottom)");
         ctx.centeredText(font, Component.literal("Paint: ").append(name.copy().withStyle(ChatFormatting.YELLOW)), middle, 8, 0xFFFFFFFF);
-        ctx.centeredText(font, Component.literal("Every " + name.getString() + " in the world will look like this - forever.")
+        if (pasting) ctx.centeredText(font, Component.literal((pasted != null && pastedFrom == clipboard ? pasted.w() + "x" + pasted.h() + "  |  " : "")
+                + "Scroll = size, with Shift = width, with Ctrl = height").withStyle(ChatFormatting.GREEN), middle, 18, 0xFFFFFFFF);
+        else ctx.centeredText(font, Component.literal("Every " + name.getString() + " in the world will look like this - forever.")
                 .withStyle(ChatFormatting.GRAY), middle, 18, 0xFFFFFFFF);
         history.draw(ctx, font, mouseX, mouseY);
         if (roomy) batch.fill(HistoryPanel.SPACE - 3, tabY, HistoryPanel.SPACE - 2, height - 8, 0x60FFFFFF);
@@ -1619,7 +1682,7 @@ public class PaintScreen extends Screen {
         int used = Math.max(canvasY + cell * N + 2, palY + 6 * 13 + 14);
         if (used < height - 11)
             ctx.centeredText(font, Component.literal(pasting ? "Click = paste  |  Esc = cancel"
-                    : tool == Tool.SELECT ? "Drag = select  |  Ctrl+C = copy" + (clipboard != null ? "  |  Ctrl+V = paste" : "")
+                    : tool == Tool.SELECT ? "Drag = select  |  Ctrl+C = copy  |  Ctrl+V = paste"
                     : shape != null
                     ? (pieceTabs.isEmpty() ? "Right-click = pick colour  |  arrow keys = turn"
                     : "Right-click = pick colour  |  number keys = pieces  |  arrow keys = turn")

@@ -23,6 +23,8 @@ Scroll to change the size of the brush. Below the tools are the settings of the 
 
 With the Select tool, drag a box over some pixels, press **Ctrl+C**, then **Ctrl+V** and click where they should go. What you copied stays there for the next things you paint. Without a selection, Ctrl+C copies the whole face.
 
+This uses the clipboard of your computer, so you can also copy a picture in any other program, or a picture file, and paste it here. Pictures from outside that are too big are pixelized until they fit. Before you click, scroll to change the size, with **Shift** only the width and with **Ctrl** only the height. What you copy here can be pasted in other programs too.
+
 The history on the left has the faces of everything that was painted in this world, newest first. Search for one by its name. Click it, then **Copy**, and put it on what you are painting with **Ctrl+V**. **Delete** only takes it off your list, the painting stays in the world. In small windows, the History button switches between the list and the tools.
 
 Below the preview you see how it normally looks, turned the same way. Right-click it to pick a color. **Original** hides it. For mobs, armour and other 3D shapes, **Other side** also shows your painting from behind.
@@ -58,7 +60,7 @@ The host can bring over the paintings of another world: open the options, click 
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-draw-2.4.0+26.4.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-draw-2.5.0+26.4.1.jar`** from the [latest release](../../releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
 3. Start Minecraft with the **Fabric 26.4.1** profile.
 
