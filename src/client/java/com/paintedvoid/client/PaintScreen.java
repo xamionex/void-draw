@@ -85,7 +85,6 @@ public class PaintScreen extends Screen {
     private static Picture copied;
     /** Can other programs see it too? Then what's in the clipboard of the computer is never older. */
     private static boolean shared = true;
-    private static final int MAX_PASTE = 256;
 
     /** Selected pixels, from (x1, y1) up to but not including (x2, y2). On 3D shapes they're on one side, otherwise that's null. */
     private record Selection(int x1, int y1, int x2, int y2, ShapeModel.Face side) {}
@@ -124,13 +123,8 @@ public class PaintScreen extends Screen {
     private double scrolled;
     private Selection selection;
     private int selectX, selectY; // where the selection started
-    /** The copied pixels follow the mouse until you click. */
-    private boolean pasting;
-    /** The size to paste with, or 0 for one that fits, and the width divided by the height. */
-    private int pasteW, pasteH;
-    private double pasteRatio;
-    /** What's pasted in that size, and what it was made from. */
-    private Picture pasted, pastedFrom;
+    /** What was pasted and can still be moved, or null. */
+    private FloatingPicture floating;
     private double lastMouseX, lastMouseY;
     private float hue = 0.33f, sat = 0.6f, val = 0.7f;
     private int color = 0xFF000000;
@@ -155,7 +149,8 @@ public class PaintScreen extends Screen {
     private int originalY, textY, statusY;
     /** Which matches the host wants. */
     private boolean matchColors, matchOutlines;
-    private int dragging; // 0 none, 1 canvas, 2 sv, 3 hue, 4 preview, 5 opacity, 6 spin, 7 selection, 8 nothing until the button is released
+    private boolean resizing;
+    private int dragging; // 0 none, 1 canvas, 2 sv, 3 hue, 4 preview, 5 opacity, 6 spin, 7 selection, 8 nothing until the button is released, 9 pasted picture
     private int alphaY, extra;
     private double pressX, pressY;
     private boolean previewMoved;
@@ -514,7 +509,7 @@ public class PaintScreen extends Screen {
 
     /** Click a face: edit just that one. Shift-click: add it to (or take it out of) the faces you're editing. */
     private void selectFace(int f) {
-        keepEffects();
+        settle();
         if (minecraft.hasShiftDown()) { toggleFace(f); return; }
         face = f;
         Arrays.fill(linked, false);
@@ -524,7 +519,7 @@ public class PaintScreen extends Screen {
 
     /** Adding a face copies the face you're looking at onto it, so they match from then on. */
     private void toggleFace(int f) {
-        keepEffects();
+        settle();
         if (linked[f]) {
             if (linkedCount() == 1) return;
             linked[f] = false;
@@ -539,7 +534,7 @@ public class PaintScreen extends Screen {
 
     /** Turning "All faces" on copies the face you're looking at onto every side. */
     private void setAllFaces(boolean on) {
-        keepEffects();
+        settle();
         if (on && !allFaces()) {
             pushUndo();
             Arrays.fill(linked, true);
@@ -627,14 +622,14 @@ public class PaintScreen extends Screen {
     // ------------------------------------------------------------------ painting
 
     private void pushUndo() {
-        keepEffects();
+        settle();
         undo.push(pixels.clone());
         while (undo.size() > 64) undo.removeLast();
     }
 
     private void undo() {
         endStroke();
-        keepEffects();
+        settle();
         if (!undo.isEmpty()) System.arraycopy(undo.pop(), 0, pixels, 0, pixels.length);
     }
 
@@ -652,6 +647,12 @@ public class PaintScreen extends Screen {
         if (!list.isEmpty()) return;
         plain = null;
         undo.pop(); // nothing has changed
+    }
+
+    /** Nothing that was still changeable can be changed any more. */
+    private void settle() {
+        keepEffects();
+        floating = null;
     }
 
     /** From now on they're a part of the painting. Undo takes all of them back. */
@@ -706,7 +707,7 @@ public class PaintScreen extends Screen {
     private void setTool(Tool t) {
         if (t != tool) endStroke();
         tool = t;
-        pasting = false;
+        floating = null;
         selection = null;
     }
 
@@ -760,7 +761,7 @@ public class PaintScreen extends Screen {
     }
 
     private void startSelection(int[] at) {
-        keepEffects();
+        settle();
         selectX = at[0];
         selectY = at[1];
         selection = new Selection(at[0], at[1], at[0] + 1, at[1] + 1, shape == null ? null : shape.faces.get(at[2]));
@@ -805,81 +806,137 @@ public class PaintScreen extends Screen {
     private void startPasting() {
         Picture found = shared ? SystemClipboard.read() : null;
         if (found != null) clipboard = found.looksLike(copied) ? copied : found;
-        pasting = clipboard != null;
-        pasteW = pasteH = 0;
-        if (pasting) pasteRatio = (double) clipboard.w() / clipboard.h();
-    }
-
-    /** What's pasted, in the size that was chosen. Before that, pictures from outside that are too big for this many pixels are made smaller. */
-    private Picture pasted(int w, int h) {
-        int toW = pasteW, toH = pasteH;
-        if (toW == 0) {
-            double scale = clipboard == copied ? 1 : Math.min(1, Math.min((double) w / clipboard.w(), (double) h / clipboard.h()));
-            toW = Math.max(1, (int) Math.round(clipboard.w() * scale));
-            toH = Math.max(1, (int) Math.round(clipboard.h() * scale));
-        }
-        if (pasted == null || pastedFrom != clipboard || pasted.w() != toW || pasted.h() != toH) {
-            pasted = clipboard.resized(toW, toH);
-            pastedFrom = clipboard;
-        }
-        return pasted;
-    }
-
-    /** Only the width with Shift and only the height with Ctrl. */
-    private void resizePaste(int steps) {
-        Picture now = pastedFrom == clipboard && pasted != null ? pasted : pasted(N, N);
-        pasteW = now.w();
-        pasteH = now.h();
-        if (minecraft.hasShiftDown()) pasteW = Math.clamp(pasteW + steps, 1, MAX_PASTE);
-        else if (minecraft.hasControlDown()) pasteH = Math.clamp(pasteH + steps, 1, MAX_PASTE);
-        else {
-            // the longer side goes in steps of one pixel, and the other one follows
-            int longest = Math.clamp(Math.max(pasteW, pasteH) + steps, 1, MAX_PASTE);
-            pasteW = Math.max(1, (int) Math.round(pasteRatio >= 1 ? longest : longest * pasteRatio));
-            pasteH = Math.max(1, (int) Math.round(pasteRatio >= 1 ? longest / pasteRatio : longest));
-            return;
-        }
-        pasteRatio = (double) pasteW / pasteH;
-    }
-
-    /** Where pasted pixels start: in the middle of the mouse, but they don't stick out if they fit. {x, y} */
-    private int[] pasteStart(double x, double y, int x1, int y1, int x2, int y2) {
-        Picture p = pasted(x2 - x1, y2 - y1);
-        int fx = x2 - p.w(), fy = y2 - p.h();
-        return new int[]{Math.clamp(centred(x, p.w()), Math.min(x1, fx), Math.max(x1, fx)),
-                Math.clamp(centred(y, p.h()), Math.min(y1, fy), Math.max(y1, fy))};
-    }
-
-    private int[] pasteStart(double mx, double my) {
-        return pasteStart((mx - canvasX) / cell, (my - canvasY) / cell, 0, 0, N, N);
-    }
-
-    private int[] pasteStart(ShapeModel.Face f, double mx, double my) {
-        float[] uv = onSide(mainView(), f, mx, my);
-        return pasteStart(uv[0], uv[1], f.uMin(), f.vMin(), f.uMax(), f.vMax());
-    }
-
-    /** Only liquids can be partly see-through. Needs pasteStart first, which chooses the size. */
-    private int pastedColor(int i) {
-        int p = pasted.px()[i];
-        return liquid || p >>> 24 == 0 ? p : p | 0xFF000000;
-    }
-
-    /** Clear pixels leave what's under them. */
-    private void paste(double mx, double my) {
-        int[] at = pixelAt(mx, my);
-        if (at == null) return;
+        if (clipboard == null) return;
         pushUndo();
-        ShapeModel.Face f = shape == null ? null : shape.faces.get(at[2]);
-        int[] start = f == null ? pasteStart(mx, my) : pasteStart(f, mx, my);
-        int x1 = f == null ? 0 : f.uMin(), y1 = f == null ? 0 : f.vMin(), x2 = f == null ? N : f.uMax(), y2 = f == null ? N : f.vMax();
-        int row = shape == null ? N : shape.texW, o = shape == null ? off() : 0;
-        for (int i = 0; i < pasted.px().length; i++) {
-            int x = start[0] + i % pasted.w(), y = start[1] + i / pasted.w(), p = pastedColor(i);
-            if (x >= x1 && y >= y1 && x < x2 && y < y2 && p >>> 24 != 0) pixels[o + y * row + x] = p;
+        ShapeModel.Face side = null;
+        double[] middle = null;
+        int[] at = pixelAt(lastMouseX, lastMouseY);
+        if (at != null) {
+            side = shape == null ? null : shape.faces.get(at[2]);
+            middle = position(side, lastMouseX, lastMouseY);
+        } else if (shape != null) {
+            side = bestSide();
+            if (side == null) return;
         }
+        Match.Area area = area(side);
+        if (middle == null) middle = new double[]{(area.x1() + area.x2()) / 2.0, (area.y1() + area.y2()) / 2.0};
+        floating = new FloatingPicture(clipboard, pixels, side, area, middle[0], middle[1], clipboard != copied);
+        drawFloating();
+    }
+
+    private void drawFloating() {
+        floating.draw(pixels, imageWidth(), liquid);
         syncAll();
-        pasting = false;
+    }
+
+    private Match.Area area(ShapeModel.Face side) {
+        return side == null ? canvasArea() : new Match.Area(side.uMin(), side.vMin(), side.uMax(), side.vMax());
+    }
+
+    /** Where the mouse is in the painting, also next to the canvas or the side. */
+    private double[] position(ShapeModel.Face side, double mx, double my) {
+        if (side == null) return new double[]{(mx - canvasX) / cell, (my - canvasY) / cell + face * N};
+        float[] uv = onPlane(mainView(), side, mx, my);
+        return uv == null ? null : new double[]{uv[0], uv[1]};
+    }
+
+    /** The other way round, but never outside of the canvas or the side. */
+    private float[] onScreen(ShapeModel.Face side, float x, float y) {
+        if (side != null) return mainView().project(side.at(x, y));
+        return new float[]{canvasX + Math.clamp(x, 0, N) * cell, canvasY + Math.clamp(y - face * N, 0, N) * cell};
+    }
+
+    /** The side of the shape that looks the biggest. */
+    private ShapeModel.Face bestSide() {
+        View view = mainView();
+        ShapeModel.Face best = null;
+        double biggest = 0;
+        for (ShapeModel.Face f : shape.faces) {
+            if (!shows(f) || !facing(view, f)) continue;
+            float[] a = view.project(f.p[0]), b = view.project(f.p[1]), c = view.project(f.p[2]);
+            double size = Math.abs((a[0] - b[0]) * (c[1] - b[1]) - (a[1] - b[1]) * (c[0] - b[0]));
+            if (size <= biggest) continue;
+            biggest = size;
+            best = f;
+        }
+        return best;
+    }
+
+    private float[] dotAt(FloatingPicture.Dot dot) {
+        return onScreen(floating.side(), floating.left() + floating.w() * (dot.x() + 1) / 2f, floating.top() + floating.h() * (dot.y() + 1) / 2f);
+    }
+
+    /** The dots around the pasted picture that there's room for. */
+    private List<FloatingPicture.Dot> dots() {
+        FloatingPicture.Dot[] all = FloatingPicture.DOTS;
+        if (floating.side() != null && !facing(mainView(), floating.side())) return List.of();
+        float[] a = dotAt(all[4]), b = dotAt(all[5]), c = dotAt(all[6]);
+        double w = Math.hypot(b[0] - a[0], b[1] - a[1]), h = Math.hypot(c[0] - a[0], c[1] - a[1]);
+        if (Math.min(w, h) < 14) return List.of(all[7]);
+        return Arrays.stream(all).filter(d -> d.x() != 0 && d.y() != 0 || (d.x() == 0 ? w : h) >= 24).toList();
+    }
+
+    private static final int DOT = 3;
+
+    private void drawDots(QuadBatch batch) {
+        FloatingPicture.Dot[] all = FloatingPicture.DOTS;
+        if (floating.side() == null || facing(mainView(), floating.side())) {
+            float[][] corners = {dotAt(all[4]), dotAt(all[5]), dotAt(all[7]), dotAt(all[6])};
+            for (int i = 0; i < 4; i++) batch.line(corners[i], corners[(i + 1) % 4], 1.5f, 0xFFFFFF00);
+        }
+        FloatingPicture.Dot under = dragging == 0 ? dotUnder(lastMouseX, lastMouseY) : null;
+        for (FloatingPicture.Dot dot : dots()) {
+            float[] at = dotAt(dot);
+            int x = Math.round(at[0]), y = Math.round(at[1]);
+            batch.fill(x - DOT, y - DOT, x + DOT, y + DOT, 0xFF000000);
+            batch.fill(x - DOT + 1, y - DOT + 1, x + DOT - 1, y + DOT - 1, dot.equals(under) ? 0xFFFFFF00 : 0xFFFFFFFF);
+        }
+    }
+
+    private FloatingPicture.Dot dotUnder(double mx, double my) {
+        FloatingPicture.Dot best = null;
+        double nearest = DOT + 2;
+        for (FloatingPicture.Dot dot : dots()) {
+            float[] at = dotAt(dot);
+            double distance = Math.max(Math.abs(at[0] - mx), Math.abs(at[1] - my));
+            if (distance > nearest) continue;
+            nearest = distance;
+            best = dot;
+        }
+        return best;
+    }
+
+    /** @return whether the click was for the pasted picture */
+    private boolean clickFloating(double mx, double my, boolean left, boolean doubleClick) {
+        int[] at = pixelAt(mx, my);
+        FloatingPicture.Dot dot = left ? dotUnder(mx, my) : null;
+        if (at == null && dot == null) return false;
+        ShapeModel.Face side = at == null || shape == null ? null : shape.faces.get(at[2]);
+        boolean inside = at != null && side == floating.side() && floating.contains(at[0], at[1] + (shape == null ? face * N : 0));
+        dragging = 8;
+        if (!left) undo();
+        else if (dot == null && (!inside || doubleClick)) settle();
+        else {
+            double[] p = position(floating.side(), mx, my);
+            if (p == null) return true;
+            floating.grab(dot, p[0], p[1]);
+            resizing = dot != null;
+            dragging = 9;
+        }
+        return true;
+    }
+
+    private void dragFloating(double mx, double my) {
+        int[] at = resizing || shape == null ? null : pixelAt(mx, my);
+        ShapeModel.Face side = at == null ? floating.side() : shape.faces.get(at[2]);
+        double[] p = position(side, mx, my);
+        if (p == null) return;
+        if (side != floating.side()) {
+            // over to another side of the shape
+            floating.moveTo(side, area(side), p[0], p[1]);
+            floating.grab(null, p[0], p[1]);
+        } else floating.drag(p[0], p[1], minecraft.hasShiftDown());
+        drawFloating();
     }
 
     private void done() {
@@ -975,7 +1032,7 @@ public class PaintScreen extends Screen {
     // ------------------------------------------------------------------ 3D shape painting
 
     private void selectPiece(int pc) {
-        keepEffects();
+        settle();
         piece = pc;
         selection = null; // it may be on a piece that's hidden now
         refreshButtons();
@@ -1067,13 +1124,19 @@ public class PaintScreen extends Screen {
 
     /** Where the mouse is on a side of the shape: {u, v, depth}, or null if it isn't on it. */
     private static float[] onSide(View view, ShapeModel.Face f, double mx, double my) {
+        float[] at = onPlane(view, f, mx, my);
+        float u1 = Math.min(f.u1, f.u2), u2 = Math.max(f.u1, f.u2), v1 = Math.min(f.v1, f.v2), v2 = Math.max(f.v1, f.v2);
+        return at == null || at[0] < u1 || at[0] > u2 || at[1] < v1 || at[1] > v2 ? null : at;
+    }
+
+    /** The same, but it can also be next to it. */
+    private static float[] onPlane(View view, ShapeModel.Face f, double mx, double my) {
         float[] s0 = view.project(f.p[0]), s1 = view.project(f.p[1]), s2 = view.project(f.p[2]);
         double e1x = s0[0] - s1[0], e1y = s0[1] - s1[1], e2x = s2[0] - s1[0], e2y = s2[1] - s1[1];
         double det = e1x * e2y - e1y * e2x;
         if (Math.abs(det) < 1e-6) return null;
         double dx = mx - s1[0], dy = my - s1[1];
         double a = (dx * e2y - dy * e2x) / det, b = (e1x * dy - e1y * dx) / det;
-        if (a < 0 || a > 1 || b < 0 || b > 1) return null;
         return new float[]{(float) (f.u1 + a * (f.u2 - f.u1)), (float) (f.v1 + b * (f.v2 - f.v1)), (float) (s1[2] + a * (s0[2] - s1[2]) + b * (s2[2] - s1[2]))};
     }
 
@@ -1172,15 +1235,15 @@ public class PaintScreen extends Screen {
             if (p.c == null) batch.line(p.a, p.b, 1f, p.color);
             else batch.quad(p.a, p.b, p.c, p.d, p.color);
         }
-        if (hover && dragging == 0) {
+        if (hover && dragging == 0 && floating == null) {
             int[] hit = pickShape(shape, view, mouseX, mouseY);
             if (hit != null) {
                 ShapeModel.Face f = shape.faces.get(hit[2]);
-                if (pasting) drawPaste(batch, view, f, mouseX, mouseY);
-                else outline(batch, view, f, hit[3], hit[4], hit[3] + cursorSize(), hit[4] + cursorSize(), 0xFFFFFF00);
+                outline(batch, view, f, hit[3], hit[4], hit[3] + cursorSize(), hit[4] + cursorSize(), 0xFFFFFF00);
             }
         }
-        if (hover && selection != null && facing(view, selection.side))
+        if (hover && floating != null) drawDots(batch);
+        else if (hover && selection != null && facing(view, selection.side))
             outline(batch, view, selection.side, selection.x1, selection.y1, selection.x2, selection.y2, 0xFF55DDFF);
     }
 
@@ -1192,16 +1255,6 @@ public class PaintScreen extends Screen {
         v2 = Math.min(v2, f.vMax());
         float[][] c = {view.project(f.at(u1, v1)), view.project(f.at(u2, v1)), view.project(f.at(u2, v2)), view.project(f.at(u1, v2))};
         for (int i = 0; i < 4; i++) batch.line(c[i], c[(i + 1) % 4], 1.5f, color);
-    }
-
-    private void drawPaste(QuadBatch batch, View view, ShapeModel.Face f, int mouseX, int mouseY) {
-        int[] start = pasteStart(f, mouseX, mouseY);
-        for (int i = 0; i < pasted.px().length; i++) {
-            int u = start[0] + i % pasted.w(), v = start[1] + i / pasted.w(), p = pastedColor(i);
-            if (u < f.uMin() || v < f.vMin() || u >= f.uMax() || v >= f.vMax() || p >>> 24 == 0) continue;
-            batch.quad(view.project(f.at(u, v)), view.project(f.at(u + 1, v)), view.project(f.at(u + 1, v + 1)), view.project(f.at(u, v + 1)), shade(p | 0xFF000000, f.shade));
-        }
-        outline(batch, view, f, start[0], start[1], start[0] + pasted.w(), start[1] + pasted.h(), 0xFFFFFF00);
     }
 
     /** The preview of a canvas has another layout than its reference. */
@@ -1238,14 +1291,11 @@ public class PaintScreen extends Screen {
         double mx = event.x(), my = event.y();
         setFocused(null); // or the shortcuts still go to a text field
         if (history.mouseClicked(mx, my, event.isLeftMouse())) return true;
-        int[] at = pasting || tool == Tool.SELECT && event.isLeftMouse() ? pixelAt(mx, my) : null;
+        if (floating != null && clickFloating(mx, my, event.isLeftMouse(), doubleClick)) return true;
+        int[] at = tool == Tool.SELECT && event.isLeftMouse() ? pixelAt(mx, my) : null;
         if (at != null) {
-            dragging = 8;
-            if (!pasting) {
-                dragging = 7;
-                startSelection(at);
-            } else if (event.isLeftMouse()) paste(mx, my);
-            else pasting = false;
+            dragging = 7;
+            startSelection(at);
             return true;
         }
         if (shape != null && mainView().contains(mx, my)) {
@@ -1304,6 +1354,7 @@ public class PaintScreen extends Screen {
             int x = pickX + (i % 6) * (sw + 1), y = ry + (i / 6) * (sw + 1);
             if (mx >= x && mx < x + sw && my >= y && my < y + sw) { setColor(RECENT.get(i)); return true; }
         }
+        floating = null; // a click next to it
         return false;
     }
 
@@ -1312,6 +1363,7 @@ public class PaintScreen extends Screen {
         double mx = event.x(), my = event.y();
         if (history.mouseDragged(my)) return true;
         if (dragging == 7) dragSelection(mx, my);
+        if (dragging == 9 && floating != null) dragFloating(mx, my);
         if (dragging >= 7) return true;
         if (dragging == 1) {
             int[] at = pixelAt(mx, my);
@@ -1348,6 +1400,7 @@ public class PaintScreen extends Screen {
             int[] hit = pickShape(shape, mainView(), mx, my);
             if (hit != null) applyTool(hit, mx, my, true, true);
         }
+        if (dragging == 6 && !previewMoved && event.isLeftMouse()) floating = null; // a click next to it
         if (dragging == 4 && !previewMoved) {
             int f = faceAt(mx, my);
             if (f >= 0) selectFace(f);
@@ -1362,11 +1415,14 @@ public class PaintScreen extends Screen {
     public boolean mouseScrolled(double mx, double my, double dx, double dy) {
         if (super.mouseScrolled(mx, my, dx, dy) || history.mouseScrolled(mx, my, dy) || effects.contains(mx, my)) return true;
         // with Shift, some systems scroll sideways
-        scrolled += dy == 0 && pasting ? dx : dy; // touchpads scroll in small steps
+        scrolled += dy == 0 && floating != null ? dx : dy; // touchpads scroll in small steps
         int steps = (int) scrolled;
         scrolled -= steps;
-        if (pasting) {
-            if (steps != 0) resizePaste(steps);
+        if (floating != null) {
+            if (steps != 0) {
+                floating.scroll(steps, minecraft.hasShiftDown(), minecraft.hasControlDown());
+                drawFloating();
+            }
             return true;
         }
         if (tool == Tool.SPRAY) spraySize = Math.clamp(spraySize + steps, 1, MAX_BRUSH);
@@ -1381,12 +1437,16 @@ public class PaintScreen extends Screen {
             setFocused(null);
             return true;
         }
-        if (event.isEscape() && (pasting || selection != null)) {
-            if (pasting) pasting = false;
+        if (event.isEscape() && (floating != null || selection != null)) {
+            if (floating != null) undo();
             else selection = null;
             return true;
         }
         if (getFocused() instanceof EditBox && !event.isEscape()) return super.keyPressed(event);
+        if (floating != null && event.isConfirmation()) {
+            floating = null;
+            return true;
+        }
         // letters go by what's printed on the key, numbers by where it is (some keyboards need shift to type them)
         int letter = event.shortcutKey(), number = event.key() - InputConstants.KEY_1;
         if (letter == 'z' && event.hasControlDown()) { undo(); return true; }
@@ -1479,16 +1539,6 @@ public class PaintScreen extends Screen {
         batch.border(canvasX + x1 * cell, canvasY + y1 * cell, (Math.min(x2, N) - x1) * cell, (Math.min(y2, N) - y1) * cell, color);
     }
 
-    private void drawPaste(QuadBatch batch, int mouseX, int mouseY) {
-        int[] start = pasteStart(mouseX, mouseY);
-        for (int i = 0; i < pasted.px().length; i++) {
-            int x = start[0] + i % pasted.w(), y = start[1] + i / pasted.w();
-            if (x >= 0 && y >= 0 && x < N && y < N)
-                batch.fill(canvasX + x * cell, canvasY + y * cell, canvasX + (x + 1) * cell, canvasY + (y + 1) * cell, pastedColor(i));
-        }
-        outlineCells(batch, start[0], start[1], start[0] + pasted.w(), start[1] + pasted.h(), 0xFFFFFF00);
-    }
-
     private void drawTiles(QuadBatch batch, int[] pixels, int top) {
         int tile = prevSize / 3, pv = tile / N;
         batch.fill(prevX - 1, top - 1, prevX + tile * 3 + 1, top + tile * 3 + 1, 0xFF000000);
@@ -1518,8 +1568,8 @@ public class PaintScreen extends Screen {
         Component name = PaintKeys.displayName(key);
         if (PaintKeys.topOf(key) != null && ClientPaints.separateHalves()) name = Component.empty().append(name).append(" (bottom)");
         ctx.centeredText(font, Component.literal("Paint: ").append(name.copy().withStyle(ChatFormatting.YELLOW)), middle, 8, 0xFFFFFFFF);
-        if (pasting) ctx.centeredText(font, Component.literal((pasted != null && pastedFrom == clipboard ? pasted.w() + "x" + pasted.h() + "  |  " : "")
-                + "Scroll = size, with Shift = width, with Ctrl = height").withStyle(ChatFormatting.GREEN), middle, 18, 0xFFFFFFFF);
+        if (floating != null) ctx.centeredText(font, Component.literal(floating.w() + "x" + floating.h() + "  |  Dots or scroll = resize  |  Enter = paste  |  Esc = cancel")
+                .withStyle(ChatFormatting.GREEN), middle, 18, 0xFFFFFFFF);
         else ctx.centeredText(font, Component.literal("Every " + name.getString() + " in the world will look like this - forever.")
                 .withStyle(ChatFormatting.GRAY), middle, 18, 0xFFFFFFFF);
         history.draw(ctx, font, mouseX, mouseY);
@@ -1578,9 +1628,9 @@ public class PaintScreen extends Screen {
         }
         if (mirror) batch.fill(canvasX + size / 2, canvasY - 2, canvasX + size / 2 + 1, canvasY + size + 2, 0x88FF00FF);
         int[] hoverCell = canvasCell(mouseX, mouseY);
-        if (selection != null) outlineCells(batch, selection.x1, selection.y1, selection.x2, selection.y2, 0xFF55DDFF);
-        if (hoverCell != null && pasting) drawPaste(batch, mouseX, mouseY);
-        else if (hoverCell != null) outlineCells(batch, hoverCell[2], hoverCell[3], hoverCell[2] + cursorSize(), hoverCell[3] + cursorSize(), 0xFFFFFF00);
+        if (floating != null) drawDots(batch);
+        else if (selection != null) outlineCells(batch, selection.x1, selection.y1, selection.x2, selection.y2, 0xFF55DDFF);
+        if (hoverCell != null && floating == null) outlineCells(batch, hoverCell[2], hoverCell[3], hoverCell[2] + cursorSize(), hoverCell[3] + cursorSize(), 0xFFFFFF00);
         }
 
         // saturation / value square
@@ -1681,7 +1731,7 @@ public class PaintScreen extends Screen {
         drawMatch(ctx);
         int used = Math.max(canvasY + cell * N + 2, palY + 6 * 13 + 14);
         if (used < height - 11)
-            ctx.centeredText(font, Component.literal(pasting ? "Click = paste  |  Esc = cancel"
+            ctx.centeredText(font, Component.literal(floating != null ? "Drag = move  |  corners keep the proportions, with Shift they don't"
                     : tool == Tool.SELECT ? "Drag = select  |  Ctrl+C = copy  |  Ctrl+V = paste"
                     : shape != null
                     ? (pieceTabs.isEmpty() ? "Right-click = pick colour  |  arrow keys = turn"

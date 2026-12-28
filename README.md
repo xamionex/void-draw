@@ -21,9 +21,9 @@ Scroll to change the size of the brush. Below the tools are the settings of the 
 
 **New Effect** on the right puts effects on what you're editing, or only on what's selected: Hue Shift, Invert, Tint, Noise, Blur, Bevel, Move and 10 more. They work one after the other and you can still change their settings, until you paint again or go on to another side. Undo takes them back. In small windows, the **Effects** button switches between them and the preview.
 
-With the Select tool, drag a box over some pixels, press **Ctrl+C**, then **Ctrl+V** and click where they should go. What you copied stays there for the next things you paint. Without a selection, Ctrl+C copies the whole face.
+With the Select tool, drag a box over some pixels, press **Ctrl+C**, then **Ctrl+V** and drag them to where they should go. What you copied stays there for the next things you paint. Without a selection, Ctrl+C copies the whole face.
 
-This uses the clipboard of your computer, so you can also copy a picture in any other program, or a picture file, and paste it here. Pictures from outside that are too big are pixelized until they fit. Before you click, scroll to change the size, with **Shift** only the width and with **Ctrl** only the height. What you copy here can be pasted in other programs too.
+This uses the clipboard of your computer, so you can also copy a picture in any other program, or a picture file, and paste it here. Pictures from outside that are too big are pixelized until they fit. Drag the picture to move it and the dots around it to resize it. The corners keep its proportions unless you hold **Shift**. You can also scroll, with **Shift** for only the width and **Ctrl** for only the height. **Enter** or a click next to it pastes it, and **Esc** takes it away again. What you copy here can be pasted in other programs too.
 
 The history on the left has the faces of everything that was painted in this world, newest first. Search for one by its name. Click it, then **Copy**, and put it on what you are painting with **Ctrl+V**. **Delete** only takes it off your list, the painting stays in the world. In small windows, the History button switches between the list and the tools.
 
@@ -60,7 +60,7 @@ The host can bring over the paintings of another world: open the options, click 
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-draw-2.5.0+26.4.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-draw-2.6.0+26.4.1.jar`** from the [latest release](../../releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
 3. Start Minecraft with the **Fabric 26.4.1** profile.
 
