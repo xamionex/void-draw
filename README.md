@@ -6,7 +6,7 @@ This is a port of [xuemetic/void-draw](https://github.com/xuemetic/void-draw), w
 
 ![Painting the Dirt block, with earlier faces on the left](screenshots/painting-dirt.png)
 
-Every block looks like the sky, and every item, liquid and piece of armour starts out invisible. Mobs and boats look like the sky too. The first time anyone breaks a block, picks up an item, touches a liquid, puts on armour, or meets a mob or boat that nobody has painted yet, a paint editor opens. Whatever you paint becomes how **every** one of those looks, for everyone, **forever**. While you paint, the others see **\<Drawing>** above your name. Mobs, boats, armour, shields, beds and small blocks like torches and lanterns are painted in 3D, straight onto their real shape, and flowers and crops on a single canvas. Later, press **K** (changeable in Controls) to re-paint the mob or boat you are looking at, the item in your hand, or the block you are looking at when your hand is empty.
+Every block looks like the sky, and every item, liquid and piece of armour starts out invisible. Mobs and boats look like the sky too. The first time anyone breaks a block, picks up an item, touches a liquid, puts on armour, or meets a mob or boat that nobody has painted yet, a paint editor opens. Whatever you paint becomes how **every** one of those looks, for everyone, **forever**. While you paint, the others see **\<Drawing>** above your name. Mobs, boats, armour, shields, beds and small blocks like torches and lanterns are painted in 3D, straight onto their real shape, and flowers and crops on a single canvas. Doors and tall plants like sunflowers have separate paintings for their top and bottom. Later, press **K** (changeable in Controls) to re-paint the mob or boat you are looking at, the item in your hand, or the block you are looking at when your hand is empty.
 
 ![A house, trees, a pond and animals that were all painted](screenshots/painted-world.png)
 
@@ -47,7 +47,7 @@ The host can bring over the paintings of another world: open the options, click 
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-draw-2.2.0+26.4.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-draw-2.3.0+26.4.1.jar`** from the [latest release](../../releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
 3. Start Minecraft with the **Fabric 26.4.1** profile.
 

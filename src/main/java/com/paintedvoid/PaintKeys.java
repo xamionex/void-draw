@@ -20,6 +20,9 @@ import net.minecraft.world.item.equipment.EquipmentAsset;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 import java.util.*;
 
@@ -48,6 +51,40 @@ public final class PaintKeys {
         if (item instanceof BlockItem bi) return of(bi.getBlock());
         Identifier id = BuiltInRegistries.ITEM.getKey(item);
         return Identifier.fromNamespaceAndPath(id.getNamespace(), "item/" + id.getPath());
+    }
+
+    // ---------------------------------------------------------------- blocks with two halves
+
+    /**
+     * Doors and tall plants have a painting for each half. The bottom has the key of the block, and the top has one of its own.
+     * Worlds from before 2.3.0 only have the first one, so it's on both halves until someone paints the top.
+     */
+    private static final String TOP = "top_half/";
+
+    public static boolean isTopKey(Identifier key) { return key.getPath().startsWith(TOP); }
+
+    /** @return null if this isn't the key of a block with two halves */
+    public static Identifier topOf(Identifier key) {
+        if (isItemKey(key) || isTopKey(key) || !block(key).defaultBlockState().hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) return null;
+        return key.withPrefix(TOP);
+    }
+
+    /** The key of the bottom for the top, and the other way round. Null for everything without two halves. */
+    public static Identifier otherHalf(Identifier key) {
+        return isTopKey(key) ? key.withPath(path -> path.substring(TOP.length())) : topOf(key);
+    }
+
+    /** The half of a block that a player broke or looks at. */
+    public static Identifier of(BlockState state) {
+        Identifier key = of(state.getBlock());
+        if (state.getValueOrElse(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER) == DoubleBlockHalf.LOWER) return key;
+        Identifier top = topOf(key);
+        return top == null ? key : top;
+    }
+
+    /** The block with this key, which is air if there is none. */
+    public static Block block(Identifier key) {
+        return BuiltInRegistries.BLOCK.getValue(isTopKey(key) ? otherHalf(key) : key);
     }
 
     /** Face order matches Direction: down, up, north, south, west, east. */
@@ -183,7 +220,10 @@ public final class PaintKeys {
     public static Set<Identifier> blockAndItemKeys() {
         Set<Identifier> keys = new LinkedHashSet<>();
         for (Block b : BuiltInRegistries.BLOCK) {
-            if (!b.defaultBlockState().isAir()) keys.add(of(b));
+            if (b.defaultBlockState().isAir()) continue;
+            Identifier key = of(b), top = topOf(key);
+            keys.add(key);
+            if (top != null) keys.add(top);
         }
         for (Item i : BuiltInRegistries.ITEM) {
             Identifier k = of(i);
@@ -219,6 +259,7 @@ public final class PaintKeys {
             // not the name of a stack: that calls potions without an effect "Uncraftable Potion"
             return BuiltInRegistries.ITEM.getValue(itemId).components().getOrDefault(DataComponents.ITEM_NAME, CommonComponents.EMPTY);
         }
-        return BuiltInRegistries.BLOCK.getValue(key).getName();
+        Component name = block(key).getName();
+        return isTopKey(key) ? Component.empty().append(name).append(" (top)") : name;
     }
 }

@@ -71,21 +71,21 @@ public class PaintedVoidClient implements ClientModInitializer {
 
         ModelLoadingPlugin.register(ctx -> {
             SeeThrough seeThrough = new SeeThrough();
-            Map<Block, Material.Baked[]> paints = new ConcurrentHashMap<>(); // shared by all states of a block
+            Map<Identifier, Material.Baked[]> paints = new ConcurrentHashMap<>(); // shared by all states of a block
             var event = ctx.modifyBlockModelAfterBake();
             event.addPhaseOrdering(ModelModifier.WRAP_LAST_PHASE, PAINT_PHASE);
             event.register(PAINT_PHASE, (model, c) -> {
                 BlockState state = c.state();
                 if (state.isAir()) return model; // item frames, as far as the game is concerned
                 Function<Identifier, TextureAtlasSprite> atlas = id -> c.baker().materials().get(new Material(id), () -> PaintedVoid.MOD_ID).sprite();
-                Material.Baked[] paint = paints.computeIfAbsent(state.getBlock(), b -> PaintSheet.faces(PaintKeys.of(b), atlas));
-                return new PaintedBlockModel(model, state, paint, PaintSheet.blank(atlas), seeThrough);
+                return new PaintedBlockModel(model, state, key -> paints.computeIfAbsent(key, k -> PaintSheet.faces(k, atlas)), PaintSheet.blank(atlas), seeThrough);
             });
         });
 
         registerLiquid(Fluids.WATER, Blocks.WATER);
         registerLiquid(Fluids.LAVA, Blocks.LAVA);
 
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.Halves.ID, (p, ctx) -> {});
         ClientPlayNetworking.registerGlobalReceiver(Payloads.SyncPaint.ID,
                 (p, ctx) -> ClientPaints.accept(p.key(), p.width(), p.pixels(), p.painter()));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.Options.ID, (p, ctx) -> ClientOptions.accept(p));
@@ -177,7 +177,8 @@ public class PaintedVoidClient implements ClientModInitializer {
         if (!held.isEmpty()) {
             key = PaintKeys.of(held.getItem());
         } else if (client.hitResult instanceof BlockHitResult hit) {
-            key = PaintKeys.of(client.level.getBlockState(hit.getBlockPos()).getBlock());
+            BlockState state = client.level.getBlockState(hit.getBlockPos());
+            key = ClientPaints.separateHalves() ? PaintKeys.of(state) : PaintKeys.of(state.getBlock());
         }
         if (key == null || !ClientPlayNetworking.canSend(Payloads.Repaint.ID)) return;
         ClientPlayNetworking.send(new Payloads.Repaint(key));

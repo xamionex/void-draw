@@ -29,7 +29,7 @@ public final class PaintedItems {
     public static synchronized ItemQuads quadsFor(Item item, ItemQuads original) {
         if (!PaintFlag.painted(item)) return PaintFlag.visible(item) ? original : ItemQuads.EMPTY;
         return CACHE.computeIfAbsent(original, k -> new IdentityHashMap<>()).computeIfAbsent(item, i -> {
-            Identifier key = PaintKeys.of(i);
+            Identifier key = ClientPaints.keyOf(i);
             if (key == null || !PaintSheet.contains(key)) return original;
             TextureAtlas atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
             return ItemQuads.split(paint(key, original.all(), PaintSheet.faces(key, atlas::getSprite)));

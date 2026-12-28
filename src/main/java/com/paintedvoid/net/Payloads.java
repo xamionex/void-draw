@@ -69,6 +69,15 @@ public final class Payloads {
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 
+    /**
+     * Never sent. Whoever can receive this knows that the halves of doors and tall plants have separate paintings, which versions before 2.3.0 don't.
+     */
+    public record Halves() implements CustomPacketPayload {
+        public static final Type<Halves> ID = id("halves");
+        public static final StreamCodec<RegistryFriendlyByteBuf, Halves> CODEC = StreamCodec.unit(new Halves());
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
     /** Client -> server: open the painter for a mob. Automatic is when it's only because the player looked at it. */
     public record PaintMob(int entity, boolean automatic) implements CustomPacketPayload {
         public static final Type<PaintMob> ID = id("paint_mob");

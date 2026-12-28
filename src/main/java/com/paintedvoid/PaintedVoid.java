@@ -41,6 +41,8 @@ public class PaintedVoid implements ModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(Payloads.PlayerBusy.ID, Payloads.PlayerBusy.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Payloads.Imports.ID, Payloads.Imports.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Payloads.ImportDone.ID, Payloads.ImportDone.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(Payloads.Halves.ID, Payloads.Halves.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(Payloads.Halves.ID, Payloads.Halves.CODEC);
         PayloadTypeRegistry.serverboundPlay().registerLarge(Payloads.SubmitPaint.ID, Payloads.SubmitPaint.CODEC, Payloads.MAX_BYTES);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.PaintMob.ID, Payloads.PaintMob.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.Busy.ID, Payloads.Busy.CODEC);
@@ -80,6 +82,7 @@ public class PaintedVoid implements ModInitializer {
             if (server.getTickCount() % 4 == 2) paintServer.scanArmor();
         });
 
+        ServerPlayNetworking.registerGlobalReceiver(Payloads.Halves.ID, (payload, ctx) -> {});
         ServerPlayNetworking.registerGlobalReceiver(Payloads.SubmitPaint.ID, (payload, ctx) -> {
             if (paintServer != null) paintServer.onSubmit(ctx.player(), payload.key(), payload.width(), payload.pixels());
         });
@@ -161,6 +164,6 @@ public class PaintedVoid implements ModInitializer {
 
     /** A player broke a block. There isn't an event for all of them, see ServerPlayerGameModeMixin. */
     public static void onBlockBroken(ServerPlayer player, BlockState state) {
-        if (paintServer != null) paintServer.request(player, PaintKeys.of(state.getBlock()), false);
+        if (paintServer != null) paintServer.request(player, PaintKeys.of(state), false);
     }
 }

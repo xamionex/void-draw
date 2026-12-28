@@ -4,11 +4,12 @@ import com.paintedvoid.PaintKeys;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import org.joml.Vector3fc;
 
 import java.util.*;
@@ -34,7 +35,9 @@ public final class BlockShape {
     private static final int MANY_PIXELS = 900;
     /** How many different states can be next to each other in the 3D view. */
     private static final int MAX_PIECES = 4;
-    private static final Map<Identifier, BlockShape> CACHE = new HashMap<>();
+    /** On older servers, the bottom of doors and tall plants is painted together with the top. */
+    private record Id(Identifier key, boolean separateHalves) {}
+    private static final Map<Id, BlockShape> CACHE = new HashMap<>();
 
     public final Kind kind;
     /** What the block looks like, or null for cubes. Its texture is laid out like PaintKeys.toImage. */
@@ -53,8 +56,9 @@ public final class BlockShape {
 
     /** Only for blocks with six faces. */
     public static synchronized BlockShape of(Identifier key) {
-        BlockShape shape = CACHE.get(key);
-        if (shape == null) CACHE.put(key, shape = create(BuiltInRegistries.BLOCK.getValue(key)));
+        Id id = new Id(key, ClientPaints.separateHalves());
+        BlockShape shape = CACHE.get(id);
+        if (shape == null) CACHE.put(id, shape = create(key));
         return shape;
     }
 
@@ -75,11 +79,12 @@ public final class BlockShape {
     /** One side of a model, with the pixels of the painting that are on it. */
     private record Side(BakedQuad quad, int face, float[][] uv) {}
 
-    private static BlockShape create(Block block) {
+    private static BlockShape create(Identifier key) {
+        Block block = PaintKeys.block(key);
         BitSet all = new BitSet(TOTAL);
         all.set(0, TOTAL);
         BlockShape cube = new BlockShape(Kind.CUBE, null, all, 1);
-        List<Side> main = sides(displayState(block));
+        List<Side> main = sides(key, displayState(key));
         ModelShape special = ModelShape.of(block);
         if (special != null && main.isEmpty()) {
             BitSet used = special.used();
@@ -91,8 +96,8 @@ public final class BlockShape {
         BitSet mainPixels = pixels(main);
         Map<BitSet, List<Side>> looks = new LinkedHashMap<>();
         looks.put(mainPixels, main);
-        for (BlockState state : block.getStateDefinition().getPossibleStates()) {
-            List<Side> sides = sides(state);
+        for (BlockState state : states(key)) {
+            List<Side> sides = sides(key, state);
             looks.putIfAbsent(pixels(sides), sides);
         }
         BitSet used = new BitSet(TOTAL);
@@ -135,16 +140,33 @@ public final class BlockShape {
         return best;
     }
 
+    /** All states that have this painting. */
+    private static List<BlockState> states(Identifier key) {
+        List<BlockState> all = PaintKeys.block(key).getStateDefinition().getPossibleStates();
+        if (!PaintKeys.isTopKey(key) && (PaintKeys.topOf(key) == null || !ClientPaints.separateHalves())) return all;
+        return all.stream().filter(state -> PaintKeys.of(state).equals(key)).toList();
+    }
+
     /** The state that the painter shows: the default one, or a fully grown crop. */
-    static BlockState displayState(Block block) {
+    static BlockState displayState(Identifier key) {
+        Block block = PaintKeys.block(key);
         if (block instanceof CropBlock crop) return crop.getStateForAge(crop.getMaxAge());
-        BlockState state = block.defaultBlockState();
-        if (!sides(state).isEmpty()) return state;
-        for (BlockState other : block.getStateDefinition().getPossibleStates()) if (!sides(other).isEmpty()) return other;
+        BlockState state = defaultState(key);
+        if (hasSides(state)) return state;
+        for (BlockState other : states(key)) if (hasSides(other)) return other;
         return state;
     }
 
-    private static List<Side> sides(BlockState state) {
+    static BlockState defaultState(Identifier key) {
+        BlockState state = PaintKeys.block(key).defaultBlockState();
+        return PaintKeys.isTopKey(key) ? state.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER) : state;
+    }
+
+    private static boolean hasSides(BlockState state) {
+        return PaintedBlockModel.of(state) != null && PaintedBlockModel.unpaintedParts(state).stream().anyMatch(part -> !PaintedBlockModel.allQuads(part).isEmpty());
+    }
+
+    private static List<Side> sides(Identifier key, BlockState state) {
         PaintedBlockModel model = PaintedBlockModel.of(state);
         if (model == null) return List.of();
         List<Side> out = new ArrayList<>();
@@ -152,7 +174,7 @@ public final class BlockShape {
             for (BakedQuad q : PaintedBlockModel.allQuads(part)) {
                 float[][] uv = Retexture.uv(q);
                 for (float[] c : uv) for (int i = 0; i < 2; i++) c[i] = ShapeModel.snap(Math.clamp(c[i], 0f, 1f) * N);
-                out.add(new Side(q, model.faceIndex(q), uv));
+                out.add(new Side(q, model.faceIndex(key, q), uv));
             }
         return out;
     }

@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.List;
+import java.util.function.ToIntFunction;
 
 /** The normal look of what's painted, laid out like the painting. It includes colors that the game adds, for example to grass. */
 final class OriginalTexture {
@@ -71,8 +72,10 @@ final class OriginalTexture {
         try {
             if (PaintKeys.isItemKey(key)) return item(key);
             int[] out = new int[faces * P];
-            Block block = BuiltInRegistries.BLOCK.getValue(key);
-            BlockState state = BlockShape.displayState(block);
+            Block block = PaintKeys.block(key);
+            BlockState state = BlockShape.displayState(key);
+            PaintedBlockModel painted = PaintedBlockModel.of(state);
+            ToIntFunction<BakedQuad> face = q -> painted == null ? q.direction().ordinal() : painted.faceIndex(key, q);
             ModelShape special = ModelShape.of(block);
             List<BlockStateModelPart> parts = PaintedBlockModel.unpaintedParts(state);
             TextureAtlasSprite particle = null;
@@ -80,7 +83,7 @@ final class OriginalTexture {
             for (BlockStateModelPart p : parts) {
                 if (particle == null) particle = p.particleMaterial().sprite();
                 for (BakedQuad q : PaintedBlockModel.quadsOutsideFirst(p)) {
-                    int f = q.direction().ordinal();
+                    int f = face.applyAsInt(q);
                     if (perFace[f] == null) perFace[f] = q;
                 }
             }
@@ -94,7 +97,7 @@ final class OriginalTexture {
             // a second layer on top, like the grass on the sides of grass blocks
             if (faces == 6) for (BlockStateModelPart p : parts)
                 for (BakedQuad q : PaintedBlockModel.quadsOutsideFirst(p)) {
-                    int f = q.direction().ordinal();
+                    int f = face.applyAsInt(q);
                     if (q != perFace[f] && q.materialInfo().sprite() != perFace[f].materialInfo().sprite() && isWhole(q) && isWhole(perFace[f]))
                         copySprite(q.materialInfo().sprite(), out, f * P, tint(state, q), true);
                 }

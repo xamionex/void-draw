@@ -14,7 +14,6 @@ import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.BedBlock;
@@ -24,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -34,29 +34,34 @@ public final class PaintedBlockModel implements BlockStateModel {
     private final BlockStateModel wrapped;
     private final BlockState state;
     private final Block block;
-    private final Identifier key;
-    private final Material.Baked[] paint;
+    /** The painting of the block, and the one that's only for this half if it's the top of a door or tall plant. */
+    private final Look main, top;
     private final Material.Baked blank;
     private final SeeThrough seeThrough;
-    private final Map<BlockStateModelPart, BlockStateModelPart> parts = new ConcurrentHashMap<>();
-    private volatile Map<TextureAtlasSprite, EnumSet<Direction>> defaultFaces;
 
-    /** @param paint the painted faces (see PaintSheet) */
-    public PaintedBlockModel(BlockStateModel wrapped, BlockState state, Material.Baked[] paint, Material.Baked blank, SeeThrough seeThrough) {
+    /** @param paints the painted faces of a key (see PaintSheet) */
+    public PaintedBlockModel(BlockStateModel wrapped, BlockState state, Function<Identifier, Material.Baked[]> paints, Material.Baked blank, SeeThrough seeThrough) {
         this.wrapped = wrapped;
         this.state = state;
         this.block = state.getBlock();
-        this.key = PaintKeys.of(block);
-        this.paint = paint;
+        Identifier key = PaintKeys.of(block), half = PaintKeys.of(state);
+        this.main = new Look(key, paints.apply(key));
+        this.top = half.equals(key) ? null : new Look(half, paints.apply(half));
         this.blank = blank;
         this.seeThrough = seeThrough;
     }
 
     public BlockStateModel wrapped() { return wrapped; }
 
-    /** The unpainted model of the block's default state, e.g. an upright log or a north-facing furnace. */
-    public static List<BlockStateModelPart> defaultParts(Identifier key) {
-        return unpaintedParts(BuiltInRegistries.BLOCK.getValue(key).defaultBlockState());
+    /** The painting that's on this block now, or null if it doesn't have one. */
+    private @Nullable Look look() {
+        if (top != null && ClientPaints.get(top.key) != null) return top;
+        return PaintFlag.painted(block) ? main : null;
+    }
+
+    /** The painted face for a side of the normal model, in the painting with this key. */
+    int faceIndex(Identifier key, BakedQuad q) {
+        return (top != null && top.key.equals(key) ? top : main).faceIndex(q);
     }
 
     /** The model of a state, or null if another mod replaced it. */
@@ -86,51 +91,18 @@ public final class PaintedBlockModel implements BlockStateModel {
         return out;
     }
 
-    /** Which faces each vanilla texture sits on in the default state. */
-    private Map<TextureAtlasSprite, EnumSet<Direction>> defaultFaces() {
-        Map<TextureAtlasSprite, EnumSet<Direction>> m = defaultFaces;
-        if (m == null) {
-            m = new HashMap<>();
-            for (BlockStateModelPart p : defaultParts(key))
-                for (BakedQuad q : allQuads(p))
-                    m.computeIfAbsent(q.materialInfo().sprite(), s -> EnumSet.noneOf(Direction.class)).add(q.direction());
-            defaultFaces = m;
-        }
-        return m;
-    }
-
-    /**
-     * Picks the painted face for a quad. Faces follow the block: a log lying on its side shows
-     * its painted top on the end, and a furnace's painted front turns with the furnace.
-     */
-    private Material.Baked faceOf(BakedQuad q) {
-        return paint.length == 1 ? paint[0] : paint[faceIndex(q)];
-    }
-
-    int faceIndex(BakedQuad q) {
-        Direction d = q.direction();
-        EnumSet<Direction> set = defaultFaces().get(q.materialInfo().sprite());
-        if (set == null || set.isEmpty() || set.contains(d)) return d.ordinal();
-        for (Direction o : set) if (o.getAxisDirection() == d.getAxisDirection()) return o.ordinal();
-        return set.iterator().next().ordinal();
-    }
-
-    private List<BakedQuad> paintQuads(List<BakedQuad> quads) {
-        if (PaintKeys.isBedKey(key)) return BedShape.quads(quads, BedShape.pieceOf(state), state.getValue(BedBlock.FACING), paint);
-        return Retexture.quads(quads, this::faceOf);
-    }
-
     /** Clear blocks have no parts: outside of chunks (carried, falling, pushed by a piston...) they're invisible. */
     @Override
     public void collectParts(RandomSource random, List<BlockStateModelPart> out) {
-        if (!PaintFlag.painted(block)) {
+        Look look = look();
+        if (look == null) {
             if (PaintFlag.visible(block)) wrapped.collectParts(random, out);
             return;
         }
         int start = out.size();
         wrapped.collectParts(random, out);
         for (int i = start; i < out.size(); i++) {
-            out.set(i, parts.computeIfAbsent(out.get(i), Part::new));
+            out.set(i, look.part(out.get(i)));
         }
     }
 
@@ -144,7 +116,8 @@ public final class PaintedBlockModel implements BlockStateModel {
     public void emitQuads(QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, BlockState state, RandomSource random,
                           Predicate<@Nullable Direction> cullTest) {
         boolean inChunk = level != BlockAndTintGetter.EMPTY && !(level instanceof MovingBlockRenderState);
-        if (!PaintFlag.painted(block)) {
+        Look look = look();
+        if (look == null) {
             if (PaintFlag.visible(block)) {
                 if (inChunk) emitter.pushTransform(NOT_SOLID);
                 wrapped.emitQuads(emitter, level, pos, state, random, cullTest);
@@ -168,7 +141,7 @@ public final class PaintedBlockModel implements BlockStateModel {
                 original.emitQuads(emitter, cullTest);
                 emitter.popTransform();
             }
-            parts.computeIfAbsent(original, Part::new).emitQuads(emitter, cullTest);
+            look.part(original).emitQuads(emitter, cullTest);
         }
     }
 
@@ -186,34 +159,112 @@ public final class PaintedBlockModel implements BlockStateModel {
 
     @Override
     public Material.Baked particleMaterial() {
-        if (!PaintFlag.painted(block)) return PaintFlag.visible(block) ? wrapped.particleMaterial() : blank;
-        return particle(wrapped.particleMaterial());
-    }
-
-    /** The painted face that breaking particles come from: the one with the same texture as the normal particles. */
-    private Material.Baked particle(Material.Baked original) {
-        if (paint.length == 1) return paint[0];
-        if (PaintKeys.isBedKey(key)) return paint[BedShape.top()];
-        EnumSet<Direction> set = defaultFaces().get(original.sprite());
-        Direction d = set == null || set.contains(Direction.UP) ? Direction.UP : set.iterator().next();
-        return paint[d.ordinal()];
+        Look look = look();
+        if (look == null) return PaintFlag.visible(block) ? wrapped.particleMaterial() : blank;
+        return look.particle(wrapped.particleMaterial());
     }
 
     @Override
     public int materialFlags() {
-        if (!PaintFlag.painted(block) && PaintFlag.visible(block)) return wrapped.materialFlags();
+        if (look() == null && PaintFlag.visible(block)) return wrapped.materialFlags();
         return wrapped.materialFlags() & BakedQuad.FLAG_TRANSLUCENT; // paintings are never animated
     }
 
-    private final class Part implements BlockStateModelPart {
+    /** How the block looks with one of its paintings. */
+    private final class Look {
+        private final Identifier key;
+        private final Material.Baked[] paint;
+        private final Map<BlockStateModelPart, BlockStateModelPart> parts = new ConcurrentHashMap<>();
+        private volatile Map<TextureAtlasSprite, EnumSet<Direction>> defaultFaces;
+
+        Look(Identifier key, Material.Baked[] paint) {
+            this.key = key;
+            this.paint = paint;
+        }
+
+        BlockStateModelPart part(BlockStateModelPart original) {
+            return parts.computeIfAbsent(original, p -> new Part(this, p));
+        }
+
+        /** Which faces each vanilla texture sits on in the default state, e.g. of an upright log or a north-facing furnace. */
+        private Map<TextureAtlasSprite, EnumSet<Direction>> defaultFaces() {
+            Map<TextureAtlasSprite, EnumSet<Direction>> m = defaultFaces;
+            if (m == null) {
+                m = new LinkedHashMap<>();
+                // the tops of young pitcher crops are empty
+                for (BlockStateModelPart p : unpaintedParts(this == top ? BlockShape.displayState(key) : BlockShape.defaultState(key)))
+                    for (BakedQuad q : allQuads(p))
+                        m.computeIfAbsent(q.materialInfo().sprite(), s -> EnumSet.noneOf(Direction.class)).add(q.direction());
+                if (this == top) separate(m);
+                defaultFaces = m;
+            }
+            return m;
+        }
+
+        /**
+         * The flower on top of a sunflower faces the same way as some of its leaves.
+         * When different textures would share a face like that, each of them gets one for itself.
+         */
+        private static void separate(Map<TextureAtlasSprite, EnumSet<Direction>> faces) {
+            EnumSet<Direction> free = EnumSet.allOf(Direction.class);
+            boolean shared = false;
+            for (EnumSet<Direction> set : faces.values()) for (Direction d : set) shared |= !free.remove(d);
+            if (!shared || faces.size() > 6) return;
+            free = EnumSet.allOf(Direction.class);
+            // the ones with the fewest faces choose first
+            List<EnumSet<Direction>> order = new ArrayList<>(faces.values());
+            order.sort(Comparator.comparingInt(EnumSet::size));
+            for (EnumSet<Direction> set : order) {
+                set.retainAll(free);
+                Direction own = set.isEmpty() ? free.iterator().next() : set.iterator().next();
+                set.clear();
+                set.add(own);
+                free.remove(own);
+            }
+        }
+
+        /**
+         * Picks the painted face for a quad. Faces follow the block: a log lying on its side shows
+         * its painted top on the end, and a furnace's painted front turns with the furnace.
+         */
+        private Material.Baked faceOf(BakedQuad q) {
+            return paint.length == 1 ? paint[0] : paint[faceIndex(q)];
+        }
+
+        int faceIndex(BakedQuad q) {
+            Direction d = q.direction();
+            EnumSet<Direction> set = defaultFaces().get(q.materialInfo().sprite());
+            if (set == null || set.isEmpty() || set.contains(d)) return d.ordinal();
+            for (Direction o : set) if (o.getAxisDirection() == d.getAxisDirection()) return o.ordinal();
+            return set.iterator().next().ordinal();
+        }
+
+        private List<BakedQuad> paintQuads(List<BakedQuad> quads) {
+            if (PaintKeys.isBedKey(key)) return BedShape.quads(quads, BedShape.pieceOf(state), state.getValue(BedBlock.FACING), paint);
+            return Retexture.quads(quads, this::faceOf);
+        }
+
+        /** The painted face that breaking particles come from: the one with the same texture as the normal particles. */
+        private Material.Baked particle(Material.Baked original) {
+            if (paint.length == 1) return paint[0];
+            if (PaintKeys.isBedKey(key)) return paint[BedShape.top()];
+            EnumSet<Direction> set = defaultFaces().get(original.sprite());
+            Direction d = set == null || set.contains(Direction.UP) ? Direction.UP : set.iterator().next();
+            return paint[d.ordinal()];
+        }
+    }
+
+    private static final class Part implements BlockStateModelPart {
+        private final Look look;
         private final BlockStateModelPart original;
         private final List<BakedQuad> general;
         private final Map<Direction, List<BakedQuad>> sided = new EnumMap<>(Direction.class);
 
-        Part(BlockStateModelPart original) {
+        Part(Look look, BlockStateModelPart original) {
+            this.look = look;
             this.original = original;
-            this.general = paintQuads(original.getQuads(null));
-            for (Direction d : Direction.values()) sided.put(d, paintQuads(original.getQuads(d)));
+            this.general = look.paintQuads(original.getQuads(null));
+            for (Direction d : Direction.values()) sided.put(d, look.paintQuads(original.getQuads(d)));
         }
 
         @Override
@@ -228,7 +279,7 @@ public final class PaintedBlockModel implements BlockStateModel {
 
         @Override
         public Material.Baked particleMaterial() {
-            return particle(original.particleMaterial());
+            return look.particle(original.particleMaterial());
         }
 
         @Override

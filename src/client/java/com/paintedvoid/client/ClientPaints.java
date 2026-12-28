@@ -4,6 +4,8 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.paintedvoid.PaintKeys;
 import com.paintedvoid.PaintOption;
 import com.paintedvoid.PaintedVoid;
+import com.paintedvoid.net.Payloads;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.core.SectionPos;
@@ -37,7 +39,10 @@ public final class ClientPaints {
             for (Block b : BuiltInRegistries.BLOCK) m.computeIfAbsent(PaintKeys.of(b), k -> new ArrayList<>()).add(b);
             for (Item i : BuiltInRegistries.ITEM) {
                 Identifier k = PaintKeys.of(i);
-                if (k != null) m.computeIfAbsent(k, x -> new ArrayList<>()).add(i);
+                if (k == null) continue;
+                m.computeIfAbsent(k, x -> new ArrayList<>()).add(i);
+                Identifier top = PaintKeys.topOf(k);
+                if (top != null) m.computeIfAbsent(top, x -> new ArrayList<>()).add(i);
             }
             owners = m;
         }
@@ -45,6 +50,16 @@ public final class ClientPaints {
     }
 
     public static int[] get(Identifier key) { return PAINTS.get(key); }
+
+    /** The painting that an item has. Like in the normal game, tall plants look like their top. */
+    public static Identifier keyOf(Item item) {
+        Identifier key = PaintKeys.of(item), top = key == null ? null : PaintKeys.topOf(key);
+        return top != null && PAINTS.containsKey(top) ? top : key;
+    }
+
+    /** Servers with an older version only know one painting for both halves of doors and tall plants. */
+    static boolean separateHalves() { return ClientPlayNetworking.canSend(Payloads.Halves.ID); }
+
     public static String painter(Identifier key) { return PAINTERS.get(key); }
     public static int width(Identifier key) { return WIDTHS.getOrDefault(key, 0); }
     public static int count() { return PAINTS.size(); }
@@ -56,6 +71,7 @@ public final class ClientPaints {
         PAINTS.put(key, pixels);
         if (!painter.isEmpty()) PAINTERS.put(key, painter);
         ShapeTextures.forget(key);
+        PaintedItems.clearCache();
         PaintHistory.add(key, width, pixels);
         if (PaintKeys.isMobKey(key)) return;
         upload(key, pixels, 0);

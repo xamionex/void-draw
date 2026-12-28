@@ -216,6 +216,15 @@ public final class PaintServer {
         return ServerPlayNetworking.canSend(player, Payloads.OpenPainter.ID);
     }
 
+    /** Older versions of the mod only know one painting for both halves of a block. */
+    private static boolean knowsHalves(ServerPlayer player) {
+        return ServerPlayNetworking.canSend(player, Payloads.Halves.ID);
+    }
+
+    private static void sendPainting(ServerPlayer player, Payloads.SyncPaint painting) {
+        if (hasMod(player) && (!PaintKeys.isTopKey(painting.key()) || knowsHalves(player))) ServerPlayNetworking.send(player, painting);
+    }
+
     /** A player opened or closed the painter. */
     public void onBusy(ServerPlayer player, boolean isBusy) { setBusy(player.getUUID(), isBusy); }
 
@@ -234,7 +243,7 @@ public final class PaintServer {
         for (UUID id : busy) sendBusy(player, id, true);
         sendOptions(player);
         for (var e : paints.entrySet()) {
-            ServerPlayNetworking.send(player, new Payloads.SyncPaint(e.getKey(), mobWidths.getOrDefault(e.getKey(), 0), e.getValue(),
+            sendPainting(player, new Payloads.SyncPaint(e.getKey(), mobWidths.getOrDefault(e.getKey(), 0), e.getValue(),
                     painters.getOrDefault(e.getKey(), "")));
         }
     }
@@ -251,9 +260,20 @@ public final class PaintServer {
         skippedLiquids.remove(id);
     }
 
-    /** Ask this player to paint the given key (if nobody has yet). */
+    /**
+     * Ask this player to paint the given key (if nobody has yet).
+     * For new blocks with two halves, the other half comes next. In older worlds the bottom is painted already, so the top is only asked for by itself.
+     */
     public void request(ServerPlayer player, Identifier key, boolean fromPickup) {
+        if (key == null) return;
+        Identifier other = PaintKeys.otherHalf(key);
+        if (other != null && !knowsHalves(player)) {
+            key = PaintKeys.isTopKey(key) ? other : key;
+            other = null;
+        }
+        boolean both = other != null && !isPainted(PaintKeys.isTopKey(key) ? other : key);
         request(player, key, fromPickup, false);
+        if (both) request(player, other, fromPickup, false);
     }
 
     private void request(ServerPlayer player, Identifier key, boolean fromPickup, boolean fromTouch) {
@@ -438,9 +458,7 @@ public final class PaintServer {
         put(key, painting);
         save(key, painting.pixels(), painting.painter());
         Payloads.SyncPaint msg = new Payloads.SyncPaint(key, painting.width(), painting.pixels(), painting.painter());
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-            if (hasMod(p)) ServerPlayNetworking.send(p, msg);
-        }
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) sendPainting(p, msg);
     }
 
     public void onSubmit(ServerPlayer player, Identifier key, int width, int[] px) {

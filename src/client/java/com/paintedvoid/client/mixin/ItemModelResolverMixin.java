@@ -1,7 +1,6 @@
 package com.paintedvoid.client.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
-import com.paintedvoid.PaintKeys;
 import com.paintedvoid.client.ClientPaints;
 import com.paintedvoid.client.PaintFlag;
 import net.minecraft.client.renderer.item.ItemModelResolver;
@@ -17,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class ItemModelResolverMixin {
     @Inject(method = "appendItemLayers", at = @At("HEAD"))
     private void paintedvoid$identify(CallbackInfo ci, @Local(argsOnly = true) ItemStackRenderState output, @Local(argsOnly = true) ItemStack stack) {
-        if (PaintFlag.painted(stack.getItem())) output.appendModelIdentityElement(ClientPaints.get(PaintKeys.of(stack.getItem())));
+        if (PaintFlag.painted(stack.getItem())) output.appendModelIdentityElement(ClientPaints.get(ClientPaints.keyOf(stack.getItem())));
         else output.appendModelIdentityElement(PaintFlag.visible(stack.getItem()));
     }
 }

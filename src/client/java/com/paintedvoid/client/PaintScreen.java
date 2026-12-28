@@ -1333,6 +1333,7 @@ public class PaintScreen extends Screen {
         lastMouseY = mouseY;
         QuadBatch batch = QuadBatch.start(ctx); // everything apart from the text
         Component name = PaintKeys.displayName(key);
+        if (PaintKeys.topOf(key) != null && ClientPaints.separateHalves()) name = Component.empty().append(name).append(" (bottom)");
         ctx.centeredText(font, Component.literal("Paint: ").append(name.copy().withStyle(ChatFormatting.YELLOW)), middle, 8, 0xFFFFFFFF);
         ctx.centeredText(font, Component.literal("Every " + name.getString() + " in the world will look like this - forever.")
                 .withStyle(ChatFormatting.GRAY), middle, 18, 0xFFFFFFFF);
