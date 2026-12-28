@@ -4,12 +4,15 @@ import com.paintedvoid.PaintKeys;
 import com.paintedvoid.PaintOption;
 import com.paintedvoid.PaintedVoid;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.UUID;
 
@@ -84,7 +87,24 @@ public final class Payloads {
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 
-    /** Client -> server: change an option. Only works for the host and operators. By name, so that servers can ignore the ones they don't know. */
+    /** Server -> client: the percentages that are on, by name. Comes before Options. */
+    public record Percentages(Map<String, Integer> values) implements CustomPacketPayload {
+        public static final Type<Percentages> ID = id("percentages");
+        public static final StreamCodec<RegistryFriendlyByteBuf, Percentages> CODEC = StreamCodec.composite(
+                ByteBufCodecs.map(HashMap::new, ByteBufCodecs.STRING_UTF8, ByteBufCodecs.VAR_INT), Percentages::values, Percentages::new);
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    /** Client -> server: change a percentage. Only works for the host and operators. */
+    public record SetPercentage(String option, int value) implements CustomPacketPayload {
+        public static final Type<SetPercentage> ID = id("set_percentage");
+        public static final StreamCodec<RegistryFriendlyByteBuf, SetPercentage> CODEC = StreamCodec.ofMember(
+                (p, buf) -> { buf.writeUtf(p.option); buf.writeVarInt(p.value); },
+                buf -> new SetPercentage(buf.readUtf(), buf.readVarInt()));
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    /** Client -> server: turn an option on or off. Only works for the host and operators. By name, so that servers can ignore the ones they don't know. */
     public record SetNamedOption(String option, boolean value) implements CustomPacketPayload {
         public static final Type<SetNamedOption> ID = id("set_option_2");
         public static final StreamCodec<RegistryFriendlyByteBuf, SetNamedOption> CODEC = StreamCodec.ofMember(

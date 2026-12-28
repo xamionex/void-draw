@@ -89,6 +89,7 @@ public class PaintedVoidClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Payloads.SyncPaint.ID,
                 (p, ctx) -> ClientPaints.accept(p.key(), p.width(), p.pixels(), p.painter()));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.Options.ID, (p, ctx) -> ClientOptions.accept(p));
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.Percentages.ID, (p, ctx) -> ClientOptions.accept(p));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.PlayerBusy.ID, (p, ctx) -> BusyPlayers.accept(p));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.Imports.ID, (p, ctx) -> {
             if (ctx.client().gui.screen() instanceof ImportScreen screen) screen.accept(p.sources());

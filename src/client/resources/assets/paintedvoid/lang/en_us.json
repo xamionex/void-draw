@@ -27,7 +27,7 @@
   "options.paintedvoid.hide_unpainted_mobs": "Hide Unpainted Mobs",
   "options.paintedvoid.hide_unpainted_mobs.description": "Mobs and boats look like the sky until someone paints them. When off, they have their normal look. Only matters when mobs must be drawn.",
   "options.paintedvoid.match_colors": "Required Match: Colors",
-  "options.paintedvoid.match_colors.description": "Paintings need colors like the original in about the same places. Single pixels don't matter.",
+  "options.paintedvoid.match_colors.description": "How close the colors of a painting have to be to the original, in about the same places. Single pixels don't matter.",
   "options.paintedvoid.match_outlines": "Required Match: Outlines",
-  "options.paintedvoid.match_outlines.description": "Paintings need about the same shape as the original, and its strongest lines. They can be a few pixels off."
+  "options.paintedvoid.match_outlines.description": "How close the shape of a painting has to be to the original, and its strongest lines. They can be a few pixels off."
 }

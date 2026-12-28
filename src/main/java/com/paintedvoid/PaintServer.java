@@ -54,6 +54,8 @@ public final class PaintServer {
     /** How wide the paintings of mobs are. */
     private final Map<Identifier, Integer> mobWidths = new HashMap<>();
     private final EnumSet<PaintOption> options = EnumSet.noneOf(PaintOption.class);
+    /** Of the options that are percentages and on. */
+    private final Map<PaintOption, Integer> percentages = new EnumMap<>(PaintOption.class);
     /** The mob that made the painter open, or will once it's next in the queue. */
     private final Map<UUID, Map<Identifier, Entity>> models = new HashMap<>();
     /** Mobs that hold still because someone is painting them. */
@@ -91,6 +93,9 @@ public final class PaintServer {
 
     // ---------------------------------------------------------------- options
 
+    /** Added to the name of an option in the file. */
+    private static final String PERCENT = "_percent";
+
     private void loadOptions() {
         Properties saved = new Properties();
         Path file = dir.resolve("options.properties");
@@ -101,18 +106,46 @@ public final class PaintServer {
                 PaintedVoid.LOGGER.warn("Could not read {}", file, e);
             }
         }
-        for (PaintOption o : PaintOption.values())
-            if (Boolean.parseBoolean(saved.getProperty(o.id(), String.valueOf(o.byDefault)))) options.add(o);
+        for (PaintOption o : PaintOption.values()) {
+            if (!Boolean.parseBoolean(saved.getProperty(o.id(), String.valueOf(o.byDefault)))) continue;
+            options.add(o);
+            if (o.isPercent) percentages.put(o, readPercentage(saved.getProperty(o.id() + PERCENT)));
+        }
+    }
+
+    private static int readPercentage(String saved) {
+        try {
+            return Math.clamp(Integer.parseInt(saved), 1, 100);
+        } catch (NumberFormatException e) {
+            return PaintOption.USUAL_PERCENT; // also for null, from version 2.0.0
+        }
     }
 
     public boolean is(PaintOption option) { return options.contains(option); }
 
+    /** 0 when it's off. */
+    public int percentage(PaintOption option) { return percentages.getOrDefault(option, 0); }
+
+    public void setPercentage(PaintOption option, int value) {
+        value = Math.clamp(value, 0, 100);
+        if (!option.isPercent || percentage(option) == value) return;
+        if (value == 0) percentages.remove(option);
+        else percentages.put(option, value);
+        change(option, value > 0);
+    }
+
     public void setOption(PaintOption option, boolean value) {
         if (is(option) == value) return;
+        if (option.isPercent) setPercentage(option, value ? PaintOption.USUAL_PERCENT : 0);
+        else change(option, value);
+    }
+
+    private void change(PaintOption option, boolean value) {
         if (value) options.add(option);
         else options.remove(option);
         Properties saved = new Properties();
         for (PaintOption o : PaintOption.values()) saved.setProperty(o.id(), String.valueOf(is(o)));
+        percentages.forEach((o, percent) -> saved.setProperty(o.id() + PERCENT, String.valueOf(percent)));
         try {
             Files.createDirectories(dir);
             try (var out = Files.newBufferedWriter(dir.resolve("options.properties"))) {
@@ -130,6 +163,11 @@ public final class PaintServer {
     }
 
     public void sendOptions(ServerPlayer player) {
+        if (ServerPlayNetworking.canSend(player, Payloads.Percentages.ID)) {
+            Map<String, Integer> named = new HashMap<>();
+            percentages.forEach((o, percent) -> named.put(o.id(), percent));
+            ServerPlayNetworking.send(player, new Payloads.Percentages(named));
+        }
         if (hasMod(player)) ServerPlayNetworking.send(player, new Payloads.Options(EnumSet.copyOf(options), canChangeOptions(player)));
     }
 

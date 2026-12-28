@@ -9,9 +9,6 @@ import java.util.List;
  * be similar in the same area, and lines can be a few pixels off.
  */
 final class Match {
-    /** What it takes to finish, in percent. */
-    static final int NEEDED = 60;
-
     /** A part of the image that belongs together, up to but not including (x2, y2). What's next to it in the image can be somewhere else entirely. */
     record Area(int x1, int y1, int x2, int y2) {}
 

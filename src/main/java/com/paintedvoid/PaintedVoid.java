@@ -1,5 +1,6 @@
 package com.paintedvoid;
 
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.paintedvoid.net.Payloads;
 import net.fabricmc.api.ModInitializer;
@@ -15,6 +16,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.BooleanArgument;
+import net.minecraft.commands.arguments.IntegerArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
@@ -35,6 +37,7 @@ public class PaintedVoid implements ModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(Payloads.OpenPainter.ID, Payloads.OpenPainter.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Payloads.SyncPaint.ID, Payloads.SyncPaint.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Payloads.Options.ID, Payloads.Options.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(Payloads.Percentages.ID, Payloads.Percentages.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Payloads.PlayerBusy.ID, Payloads.PlayerBusy.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Payloads.Imports.ID, Payloads.Imports.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Payloads.ImportDone.ID, Payloads.ImportDone.CODEC);
@@ -45,6 +48,7 @@ public class PaintedVoid implements ModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(Payloads.RunImport.ID, Payloads.RunImport.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.SetOption.ID, Payloads.SetOption.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.SetNamedOption.ID, Payloads.SetNamedOption.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(Payloads.SetPercentage.ID, Payloads.SetPercentage.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.Repaint.ID, Payloads.Repaint.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.CancelPaint.ID, Payloads.CancelPaint.CODEC);
 
@@ -101,6 +105,10 @@ public class PaintedVoid implements ModInitializer {
             if (paintServer == null || !paintServer.canChangeOptions(ctx.player())) return;
             for (PaintOption o : PaintOption.values()) if (o.id().equals(payload.option())) paintServer.setOption(o, payload.value());
         });
+        ServerPlayNetworking.registerGlobalReceiver(Payloads.SetPercentage.ID, (payload, ctx) -> {
+            if (paintServer == null || !paintServer.canChangeOptions(ctx.player())) return;
+            for (PaintOption o : PaintOption.values()) if (o.id().equals(payload.option())) paintServer.setPercentage(o, payload.value());
+        });
         ServerPlayNetworking.registerGlobalReceiver(Payloads.SetOption.ID, (payload, ctx) -> {
             if (paintServer != null && paintServer.canChangeOptions(ctx.player())) paintServer.setOption(payload.option(), payload.value());
         });
@@ -108,16 +116,21 @@ public class PaintedVoid implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, env) -> dispatcher.register(command()));
     }
 
+    private static String describe(PaintOption o) {
+        return !paintServer.is(o) ? "off" : o.isPercent ? paintServer.percentage(o) + "%" : "on";
+    }
+
     /** /paintedvoid shows the progress, /paintedvoid option shows or changes an option. */
     private static LiteralArgumentBuilder<CommandSourceStack> command() {
         var option = Commands.literal("option");
         for (PaintOption o : PaintOption.values()) {
+            ArgumentType<?> type = o.isPercent ? IntegerArgument.integer(0, 100) : BooleanArgument.bool();
             option.then(Commands.literal(o.id()).executes(ctx -> {
                 if (paintServer == null) return 0;
-                boolean on = paintServer.is(o);
-                ctx.getSource().sendSuccess(() -> Component.literal(o.id() + " is " + (on ? "on" : "off")), false);
-                return on ? 1 : 0;
-            }).then(Commands.argument("value", BooleanArgument.bool()).executes(ctx -> {
+                String value = describe(o);
+                ctx.getSource().sendSuccess(() -> Component.literal(o.id() + " is " + value), false);
+                return o.isPercent ? paintServer.percentage(o) : paintServer.is(o) ? 1 : 0;
+            }).then(Commands.argument("value", type).executes(ctx -> {
                 if (paintServer == null) return 0;
                 // not in requires(), which can't check for the host of a world without cheats
                 ServerPlayer player = ctx.getSource().getPlayer();
@@ -125,9 +138,10 @@ public class PaintedVoid implements ModInitializer {
                     ctx.getSource().sendFailure(Component.literal("Only the host and operators can change these."));
                     return 0;
                 }
-                boolean on = BooleanArgument.getBool(ctx, "value");
-                paintServer.setOption(o, on);
-                ctx.getSource().sendSuccess(() -> Component.literal(o.id() + " is now " + (on ? "on" : "off")), true);
+                if (o.isPercent) paintServer.setPercentage(o, IntegerArgument.getInteger(ctx, "value"));
+                else paintServer.setOption(o, BooleanArgument.getBool(ctx, "value"));
+                String value = describe(o);
+                ctx.getSource().sendSuccess(() -> Component.literal(o.id() + " is now " + value), true);
                 return 1;
             })));
         }

@@ -4,11 +4,14 @@ import com.paintedvoid.PaintOption;
 import com.paintedvoid.net.Payloads;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.OptionsSubScreen;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 /** The options of this player, and below them the ones of the world. Everyone can look at those, but only the host and operators can change them. */
@@ -31,7 +34,7 @@ public class OptionsScreen extends OptionsSubScreen {
         if (!inWorld) return;
         for (PaintOption o : PaintOption.values()) {
             String name = "options.paintedvoid." + o.id();
-            CycleButton<Boolean> button = CycleButton.onOffBuilder(ClientOptions.is(o)).create(0, 0, 310, 20, Component.translatable(name),
+            AbstractWidget button = o.isPercent && ClientOptions.hasPercentages() ? new PercentSlider(o) : CycleButton.onOffBuilder(ClientOptions.is(o)).create(0, 0, 310, 20, Component.translatable(name),
                     (b, value) -> ClientOptions.change(o, value));
             button.setTooltip(Tooltip.create(Component.translatable(name + ".description")));
             button.active = editable && ClientOptions.isKnown(o);
@@ -42,5 +45,29 @@ public class OptionsScreen extends OptionsSubScreen {
         imports.setTooltip(Tooltip.create(Component.translatable("paintedvoid.import.description")));
         imports.active = editable;
         list.addBig(imports);
+    }
+
+    private static class PercentSlider extends AbstractSliderButton {
+        private static final int STEP = 5;
+        private final PaintOption option;
+
+        PercentSlider(PaintOption option) {
+            super(0, 0, 310, 20, Component.empty(), ClientOptions.percentage(option) / 100.0);
+            this.option = option;
+            updateMessage();
+        }
+
+        private int percent() { return (int) Math.round(value * 100 / STEP) * STEP; }
+
+        @Override
+        protected void updateMessage() {
+            setMessage(Component.translatable("options.generic_value", Component.translatable("options.paintedvoid." + option.id()),
+                    percent() == 0 ? CommonComponents.OPTION_OFF : Component.literal(percent() + "%")));
+        }
+
+        @Override
+        protected void applyValue() {
+            if (percent() != ClientOptions.percentage(option)) ClientOptions.change(option, percent());
+        }
     }
 }

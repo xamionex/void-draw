@@ -234,7 +234,7 @@ public class PaintScreen extends Screen {
             rebuildWidgets();
         }).bounds(prevX, toggleY, 100, 14).build());
         originalBtn.active = reference != null;
-        if (reference == null) originalBtn.setTooltip(Tooltip.create(Component.literal("This has no normal texture")));
+        originalBtn.setTooltip(Tooltip.create(Component.literal(reference == null ? "This has no normal texture" : "Right-click a pixel of it to pick its colour")));
         if (trace) {
             addRenderableWidget(new TraceSlider(bx, by + 3 * (bh + 2), bw, bh));
             by += bh + 2; // everything below moves down
@@ -305,26 +305,26 @@ public class PaintScreen extends Screen {
     private boolean isGoodEnough() {
         if (match == null || !matchColors && !matchOutlines) return true;
         Match.Score score = match.of(pixels);
-        return (!matchColors || score.colors() >= Match.NEEDED) && (!matchOutlines || score.outlines() >= Match.NEEDED);
+        return score.colors() >= ClientOptions.percentage(PaintOption.MATCH_COLORS) && score.outlines() >= ClientOptions.percentage(PaintOption.MATCH_OUTLINES);
     }
 
     private void drawMatch(GuiGraphicsExtractor ctx) {
         boolean enough = isGoodEnough();
         if (doneBtn.active != enough) {
             doneBtn.active = enough;
-            doneBtn.setTooltip(enough ? null : Tooltip.create(Component.literal("The host wants paintings that look like the original. Both numbers have to be " + Match.NEEDED + "% or more.")));
+            doneBtn.setTooltip(enough ? null : Tooltip.create(Component.literal("The host wants paintings that look more like the original.")));
         }
         if (match == null) return;
         int y = statusY;
         if (matchColors) {
-            drawMatch(ctx, "Colors", match.of(pixels).colors(), y);
+            drawMatch(ctx, "Colors", match.of(pixels).colors(), ClientOptions.percentage(PaintOption.MATCH_COLORS), y);
             y += 10;
         }
-        if (matchOutlines) drawMatch(ctx, "Outlines", match.of(pixels).outlines(), y);
+        if (matchOutlines) drawMatch(ctx, "Outlines", match.of(pixels).outlines(), ClientOptions.percentage(PaintOption.MATCH_OUTLINES), y);
     }
 
-    private void drawMatch(GuiGraphicsExtractor ctx, String name, int percent, int y) {
-        ctx.text(font, name + ": " + percent + "/" + Match.NEEDED + "%", prevX, y, percent >= Match.NEEDED ? 0xFF55FF55 : 0xFFFF7777, false);
+    private void drawMatch(GuiGraphicsExtractor ctx, String name, int percent, int needed, int y) {
+        ctx.text(font, name + ": " + percent + "/" + needed + "%", prevX, y, percent >= needed ? 0xFF55FF55 : 0xFFFF7777, false);
     }
 
     private void toggleTrace() {
@@ -867,6 +867,41 @@ public class PaintScreen extends Screen {
         return best;
     }
 
+    /** The pixel under the mouse in the view of the original, or 0. Like in the view, what's behind clear pixels counts too. */
+    private int originalAt(double mx, double my) {
+        if (shape != null) return seenPixel(shape, new View(prevX, originalY, prevSize, sYaw, sPitch, shapeBounds(shape)), mx, my);
+        if (faces > 1 && block.model != null) return seenPixel(block.model, previewView(originalY), mx, my);
+        if (faces > 1) {
+            for (int f = 0; f < 6; f++) {
+                if (!faceVisible(f)) continue;
+                float[][] c = faceCorners(f, originalY);
+                double ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1], vx = c[3][0] - c[0][0], vy = c[3][1] - c[0][1], dx = mx - c[0][0], dy = my - c[0][1];
+                double det = ux * vy - uy * vx, u = (dx * vy - dy * vx) / det, v = (ux * dy - uy * dx) / det;
+                if (u >= 0 && u < 1 && v >= 0 && v < 1) return original[f * P + (int) (v * N) * N + (int) (u * N)];
+            }
+            return 0;
+        }
+        int pv = prevSize / 3 / N;
+        return original[(int) (my - originalY) / pv % N * N + (int) (mx - prevX) / pv % N];
+    }
+
+    /** The nearest pixel of the original that isn't clear. */
+    private int seenPixel(ShapeModel shape, View view, double mx, double my) {
+        int best = 0;
+        float bestDepth = -1e9f;
+        for (ShapeModel.Face f : shape.faces) {
+            if (!shows(f)) continue;
+            float[] at = onSide(view, f, mx, my);
+            if (at == null || at[2] <= bestDepth) continue;
+            int u = Math.clamp((int) Math.floor(at[0]), f.uMin(), f.uMax() - 1), v = Math.clamp((int) Math.floor(at[1]), f.vMin(), f.vMax() - 1);
+            int p = original[v * shape.texW + u];
+            if (p >>> 24 == 0) continue;
+            bestDepth = at[2];
+            best = p;
+        }
+        return best;
+    }
+
     private void plotShape(int u, int v, ShapeModel.Face f, int c) {
         for (int dy = 0; dy < brushSize; dy++)
             for (int dx = 0; dx < brushSize; dx++) {
@@ -1045,6 +1080,10 @@ public class PaintScreen extends Screen {
             applyTool(c, true, event.isRightMouse());
             return true;
         }
+        if (shape == null && faces == 1 && event.isRightMouse() && inOriginal(mx, my)) {
+            pickColor(originalAt(mx, my));
+            return true;
+        }
         if (shape != null && inOriginal(mx, my)) {
             dragging = 6;
             pressX = mx;
@@ -1120,7 +1159,9 @@ public class PaintScreen extends Screen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         double mx = event.x(), my = event.y();
-        if (dragging == 6 && !previewMoved && event.isRightMouse()) {
+        if ((dragging == 4 || dragging == 6) && !previewMoved && event.isRightMouse() && inOriginal(mx, my)) {
+            pickColor(originalAt(mx, my));
+        } else if (dragging == 6 && !previewMoved && event.isRightMouse()) {
             int[] hit = pickShape(shape, mainView(), mx, my);
             if (hit != null) applyShapeTool(hit, true, true);
         }
