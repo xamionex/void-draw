@@ -119,7 +119,7 @@ public class PaintScreen extends Screen {
 
     private final List<Button> toolButtons = new ArrayList<>();
     private final Button[] tabs = new Button[6];
-    private Button mirrorBtn, traceBtn, originalBtn, sizeBtn, doneBtn, allBtn, fillBtn;
+    private Button mirrorBtn, traceBtn, originalBtn, otherSideBtn, sizeBtn, doneBtn, allBtn, fillBtn;
     private EditBox hexField;
     private boolean updatingHex;
 
@@ -193,17 +193,17 @@ public class PaintScreen extends Screen {
         pickSize = 76;
         hueY = pickY + pickSize + 4;
         prevX = pickX + 104 + 12;
-        prevY = canvasY + 12;
+        prevY = canvasY + (shape == null ? 12 : 17); // below the title, or the button for the other side
         // Done / Later sit at the bottom of the preview column
         int doneY = height - 48;
         matchColors = ClientOptions.is(PaintOption.MATCH_COLORS);
         matchOutlines = ClientOptions.is(PaintOption.MATCH_OUTLINES);
         statusY = doneY - 3 - (match == null ? 0 : (matchColors ? 10 : 0) + (matchOutlines ? 10 : 0));
         int space = statusY - prevY - 18; // without the button for the original
-        prevSize = showsOriginal() ? Math.clamp((space - 14) / 2, 36, 100) : Math.clamp(space - 26, 50, 100);
+        prevSize = showsOriginal() && showsPreview() ? Math.clamp((space - 14) / 2, 36, 100) : Math.clamp(space - 26, 50, 100);
         // the flat preview has nine tiles with whole pixels
         if (shape == null && faces == 1) prevSize = 3 * N * (prevSize >= 90 ? 2 : 1);
-        int toggleY = prevY + prevSize + 3;
+        int toggleY = showsPreview() ? prevY + prevSize + 3 : prevY;
         originalY = toggleY + 17;
         textY = showsOriginal() ? originalY + prevSize + 3 : originalY;
 
@@ -229,6 +229,11 @@ public class PaintScreen extends Screen {
         traceBtn = addRenderableWidget(Button.builder(Component.empty(), b -> toggleTrace())
                 .bounds(bx, by + 2 * (bh + 2), bw, bh).build());
         traceBtn.active = reference != null;
+        otherSideBtn = null;
+        if (shape != null) otherSideBtn = addRenderableWidget(Button.builder(Component.empty(), b -> {
+            PersonalOptions.setShowOtherSide(!PersonalOptions.showOtherSide());
+            rebuildWidgets();
+        }).bounds(prevX, canvasY, 100, 14).build());
         originalBtn = addRenderableWidget(Button.builder(Component.empty(), b -> {
             PersonalOptions.setShowOriginal(!PersonalOptions.showOriginal());
             rebuildWidgets();
@@ -292,6 +297,9 @@ public class PaintScreen extends Screen {
         refreshButtons();
         updateHexField();
     }
+
+    /** For 3D shapes it's only the other side, because the canvas is a preview already. */
+    private boolean showsPreview() { return shape == null || PersonalOptions.showOtherSide(); }
 
     private boolean showsOriginal() { return reference != null && PersonalOptions.showOriginal(); }
 
@@ -364,6 +372,7 @@ public class PaintScreen extends Screen {
         sizeBtn.setMessage(Component.literal("Size: " + brushSize));
         mirrorBtn.setMessage(Component.literal("Mirror: " + (mirror ? "ON" : "off")));
         traceBtn.setMessage(Component.literal("Trace: " + (trace ? "ON" : "off")));
+        if (otherSideBtn != null) otherSideBtn.setMessage(Component.literal("Other side: " + (showsPreview() ? "on" : "off")));
         originalBtn.setMessage(Component.literal("Original: " + (showsOriginal() ? "on" : "off")));
         fillBtn.setMessage(Component.literal(shape != null ? (piece < 0 ? "Fill all" : "Fill " + shape.pieces[piece])
                 : tabbed && !allFaces() ? (linkedCount() > 1 ? "Fill faces" : "Fill face") : "Fill all"));
@@ -1438,10 +1447,9 @@ public class PaintScreen extends Screen {
 
         // preview column
         if (shape != null) {
-            ctx.text(font, "Other side", prevX, canvasY, 0xFFAAAAAA, false);
-            batch.fill(prevX, prevY, prevX + prevSize, prevY + prevSize, 0x40000000);
+            if (showsPreview()) batch.fill(prevX, prevY, prevX + prevSize, prevY + prevSize, 0x40000000);
             if (showsOriginal()) batch.fill(prevX, originalY, prevX + prevSize, originalY + prevSize, 0x40000000);
-            drawShape(batch, shape, pixels, new View(prevX, prevY, prevSize, sYaw + 180, sPitch, shapeBounds(shape)), false, mouseX, mouseY);
+            if (showsPreview()) drawShape(batch, shape, pixels, new View(prevX, prevY, prevSize, sYaw + 180, sPitch, shapeBounds(shape)), false, mouseX, mouseY);
             if (showsOriginal()) drawShape(batch, shape, original, new View(prevX, originalY, prevSize, sYaw, sPitch, shapeBounds(shape)), false, mouseX, mouseY);
             int ty = textY;
             String[] help = {"Click the model", "to paint on it.", "Drag empty space", "or right-drag", "to spin it."};

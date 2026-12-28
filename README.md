@@ -14,7 +14,7 @@ Scroll to change the size of the brush. With the Select tool, drag a box over so
 
 The history on the left has the faces of everything that was painted in this world, newest first. Search for one by its name. Click it, then **Copy**, and put it on what you are painting with **Ctrl+V**. **Delete** only takes it off your list, the painting stays in the world. In small windows, the History button switches between the list and the tools.
 
-Below the preview you see how it normally looks, turned the same way. Right-click it to pick a color. **Original** hides it.
+Below the preview you see how it normally looks, turned the same way. Right-click it to pick a color. **Original** hides it. For mobs, armour and other 3D shapes, **Other side** also shows your painting from behind.
 
 ![Painting a cow](screenshots/painting-mob.png)
 
@@ -22,9 +22,10 @@ Below the preview you see how it normally looks, turned the same way. Right-clic
 
 Open the pause menu and click **Void Draw...**, or use the settings button in [Mod Menu](https://modrinth.com/mod/modmenu).
 
-This one is only for you:
+These are only for you:
 
 - **Show Original** (on): shows the normal look of what you paint below the preview.
+- **Show Other Side** (off): also shows mobs, armour and other 3D shapes from the other side.
 
 The others are different in each world. Only the host and operators can change them, here or with `/paintedvoid option`:
 
@@ -46,7 +47,7 @@ The host can bring over the paintings of another world: open the options, click 
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-draw-2.1.0+26.4.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-draw-2.2.0+26.4.1.jar`** from the [latest release](../../releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
 3. Start Minecraft with the **Fabric 26.4.1** profile.
 

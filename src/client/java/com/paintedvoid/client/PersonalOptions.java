@@ -11,8 +11,8 @@ import java.util.Properties;
 /** What only matters for the player at this computer, in every world. */
 public final class PersonalOptions {
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("paintedvoid.properties");
-    private static final String SHOW_ORIGINAL = "show_original";
-    private static boolean showOriginal = true;
+    private static final String SHOW_ORIGINAL = "show_original", SHOW_OTHER_SIDE = "show_other_side";
+    private static boolean showOriginal = true, showOtherSide;
 
     private PersonalOptions() {}
 
@@ -24,12 +24,21 @@ public final class PersonalOptions {
         save();
     }
 
+    /** Does the painter show 3D shapes from behind too? */
+    static boolean showOtherSide() { return showOtherSide; }
+
+    static void setShowOtherSide(boolean value) {
+        showOtherSide = value;
+        save();
+    }
+
     static void load() {
         if (!Files.exists(FILE)) return;
         Properties saved = new Properties();
         try (var in = Files.newBufferedReader(FILE)) {
             saved.load(in);
             showOriginal = Boolean.parseBoolean(saved.getProperty(SHOW_ORIGINAL, "true"));
+            showOtherSide = Boolean.parseBoolean(saved.getProperty(SHOW_OTHER_SIDE, "false"));
         } catch (IOException | IllegalArgumentException e) {
             PaintedVoid.LOGGER.warn("Could not read {}", FILE, e);
         }
@@ -38,6 +47,7 @@ public final class PersonalOptions {
     private static void save() {
         Properties saved = new Properties();
         saved.setProperty(SHOW_ORIGINAL, String.valueOf(showOriginal));
+        saved.setProperty(SHOW_OTHER_SIDE, String.valueOf(showOtherSide));
         try {
             Files.createDirectories(FILE.getParent());
             try (var out = Files.newBufferedWriter(FILE)) {

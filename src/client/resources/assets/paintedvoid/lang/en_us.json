@@ -13,6 +13,8 @@
   "options.paintedvoid.personal": "These are only for you.",
   "options.paintedvoid.show_original": "Show Original",
   "options.paintedvoid.show_original.description": "Shows the normal look of what you paint, right below the preview. The painter has a button for it too.",
+  "options.paintedvoid.show_other_side": "Show Other Side",
+  "options.paintedvoid.show_other_side.description": "Also shows mobs, armour and other 3D shapes from the other side while you paint them. The painter has a button for it too.",
   "options.paintedvoid.everyone": "These apply to everyone in this world.",
   "options.paintedvoid.no_world": "Join a world to change its options.",
   "options.paintedvoid.host_only": "Only the host and operators can change these.",

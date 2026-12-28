@@ -27,6 +27,10 @@ public class OptionsScreen extends OptionsSubScreen {
                 (b, value) -> PersonalOptions.setShowOriginal(value));
         original.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.show_original.description")));
         list.addBig(original);
+        CycleButton<Boolean> otherSide = CycleButton.onOffBuilder(PersonalOptions.showOtherSide()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.show_other_side"),
+                (b, value) -> PersonalOptions.setShowOtherSide(value));
+        otherSide.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.show_other_side.description")));
+        list.addBig(otherSide);
 
         boolean inWorld = minecraft.getConnection() != null && ClientPlayNetworking.canSend(Payloads.SetOption.ID);
         boolean editable = inWorld && ClientOptions.editable();
