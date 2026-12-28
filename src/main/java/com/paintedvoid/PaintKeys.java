@@ -108,22 +108,54 @@ public final class PaintKeys {
         return !isItemKey(key) && !isArmorKey(key) && BuiltInRegistries.BLOCK.getValue(key) instanceof BedBlock;
     }
 
-    /** How a kind of armour looks when worn, e.g. "minecraft:armor/iron" for all iron armour pieces. */
+    /** Worn armour, e.g. "minecraft:armor/iron" for a whole set. Before 2.4.0 there was only this, so it's on every piece that has no painting of its own. */
     public static Identifier armor(ResourceKey<EquipmentAsset> asset) {
-        return Identifier.fromNamespaceAndPath(asset.identifier().getNamespace(), "armor/" + asset.identifier().getPath());
+        return Identifier.fromNamespaceAndPath(asset.identifier().getNamespace(), ARMOR + asset.identifier().getPath());
     }
 
     public static boolean isArmorKey(Identifier key) {
-        return key.getPath().startsWith("armor/");
+        return isArmorSet(key) || isArmorPiece(key);
     }
 
-    /** The worn-armour key for an item, if it's a helmet, chestplate, leggings or boots. */
+    private static final String ARMOR = "armor/", ARMOR_PIECE = "armor_piece/";
+
+    /** The parts of a set that are painted separately, e.g. "minecraft:armor_piece/helmet/iron". */
+    public enum ArmorPiece {
+        HELMET(EquipmentSlot.HEAD), CHESTPLATE(EquipmentSlot.CHEST), LEGGINGS(EquipmentSlot.LEGS), BOOTS(EquipmentSlot.FEET);
+
+        private final EquipmentSlot slot;
+
+        ArmorPiece(EquipmentSlot slot) { this.slot = slot; }
+
+        private String prefix() { return ARMOR_PIECE + name().toLowerCase(Locale.ROOT) + "/"; }
+    }
+
+    public static boolean isArmorSet(Identifier key) { return key.getPath().startsWith(ARMOR); }
+
+    public static boolean isArmorPiece(Identifier key) { return armorPiece(key) != null; }
+
+    /** @return null if this isn't the key of a single piece */
+    public static ArmorPiece armorPiece(Identifier key) {
+        if (key.getPath().startsWith(ARMOR_PIECE))
+            for (ArmorPiece piece : ArmorPiece.values()) if (key.getPath().startsWith(piece.prefix())) return piece;
+        return null;
+    }
+
+    /** The key of the whole set. */
+    public static Identifier armorSet(Identifier key) {
+        ArmorPiece piece = armorPiece(key);
+        return piece == null ? key : key.withPath(path -> ARMOR + path.substring(piece.prefix().length()));
+    }
+
+    /** The key of a worn helmet, chestplate, leggings or boots, or null for anything else. */
     public static Identifier armorOf(ItemStack stack) {
         var eq = stack.get(DataComponents.EQUIPPABLE);
         if (eq == null || eq.assetId().isEmpty()) return null;
         if (eq.slot().getType() != EquipmentSlot.Type.HUMANOID_ARMOR) return null;
         if (stack.has(DataComponents.GLIDER)) return null; // elytra aren't body armour
-        return armor(eq.assetId().get());
+        for (ArmorPiece piece : ArmorPiece.values())
+            if (piece.slot == eq.slot()) return armor(eq.assetId().get()).withPath(path -> piece.prefix() + path.substring(ARMOR.length()));
+        return null;
     }
 
     /** The largest side of a mob texture. Warden and sniffer textures are bigger than 64x64. */
@@ -237,7 +269,9 @@ public final class PaintKeys {
         Set<Identifier> keys = blockAndItemKeys();
         for (Item i : BuiltInRegistries.ITEM) {
             Identifier k = armorOf(i.getDefaultInstance());
-            if (k != null) keys.add(k);
+            if (k == null) continue;
+            keys.add(k);
+            keys.add(armorSet(k));
         }
         return keys;
     }
@@ -246,9 +280,11 @@ public final class PaintKeys {
     public static Component displayName(Identifier key) {
         if (isArmorKey(key)) {
             StringBuilder b = new StringBuilder();
-            for (String w : key.getPath().substring(6).split("_"))
+            for (String w : armorSet(key).getPath().substring(ARMOR.length()).split("_"))
                 if (!w.isEmpty()) b.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1)).append(' ');
-            return Component.literal(b + "Armour (worn)");
+            ArmorPiece piece = armorPiece(key);
+            String name = piece == null ? "Armour" : piece.name().charAt(0) + piece.name().substring(1).toLowerCase(Locale.ROOT);
+            return Component.literal(b + name + " (worn)");
         }
         if (isMobKey(key)) {
             Component name = mobType(key).getDescription();

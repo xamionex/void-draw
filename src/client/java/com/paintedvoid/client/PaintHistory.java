@@ -151,6 +151,7 @@ final class PaintHistory {
 
     /** Blocks use the names of their faces, everything else has a front and the names of its pieces. */
     private static String sideName(ShapeModel model, ShapeModel.Face f, boolean block) {
+        if (model.hasBlockParts()) return model.pieces[f.piece];
         if (block) return PaintKeys.FACE_NAMES[f.vMin() / PaintKeys.SIZE * 3 + f.uMin() / PaintKeys.SIZE];
         float[] out = f.out;
         if (out == null) {

@@ -107,6 +107,7 @@ public final class BlockShape {
         // find the fewest states that show everything there is to paint, for example a standing and a hanging lantern
         BitSet missing = (BitSet) used.clone();
         List<List<ShapeModel.Face>> pieces = new ArrayList<>();
+        List<Side> first = null;
         while (!missing.isEmpty() && pieces.size() <= MAX_PIECES) {
             BitSet best = null;
             int most = 0;
@@ -119,6 +120,7 @@ public final class BlockShape {
             }
             missing.andNot(best);
             pieces.add(faces(looks.get(best)));
+            if (first == null) first = looks.get(best);
         }
         List<ShapeModel.Face> whole = faces(main);
         if (special != null) {
@@ -129,7 +131,28 @@ public final class BlockShape {
         }
         if (used.cardinality() > MANY_PIXELS || pieces.size() > MAX_PIECES)
             return new BlockShape(Kind.PARTIAL, ShapeModel.block(List.of(whole)), used, largestFace(used));
-        return new BlockShape(Kind.SOLID, ShapeModel.block(pieces), used, main.getFirst().face);
+        ShapeModel parts = pieces.size() == 1 && PaintKeys.otherHalf(key) != null ? parts(block, first) : null;
+        return new BlockShape(Kind.SOLID, parts != null ? parts : ShapeModel.block(pieces), used, main.getFirst().face);
+    }
+
+    /** Tall plants can have parts with different textures, like the flower and the stem of a sunflower. @return null if there's only one */
+    private static ShapeModel parts(Block block, List<Side> sides) {
+        Map<TextureAtlasSprite, List<Side>> parts = new LinkedHashMap<>();
+        for (Side s : sides) parts.computeIfAbsent(s.quad.materialInfo().sprite(), k -> new ArrayList<>()).add(s);
+        if (parts.size() < 2) return null;
+        List<String> names = new ArrayList<>();
+        parts.forEach((sprite, of) -> names.add(partName(block, sprite, of)));
+        return ShapeModel.blockParts(names, parts.values().stream().map(BlockShape::faces).toList());
+    }
+
+    /** From the name of its texture: "sunflower_front" is the "Front" of a sunflower. */
+    private static String partName(Block block, TextureAtlasSprite sprite, List<Side> sides) {
+        String path = sprite.contents().name().getPath();
+        String name = path.substring(path.lastIndexOf('/') + 1).replace(PaintKeys.of(block).getPath() + "_", "");
+        // the stem in the upper half of a plant is also called "top"
+        if (name.equals("top") && sides.stream().noneMatch(s -> s.quad.direction() == Direction.UP)) name = "stem";
+        if (name.endsWith("_top")) name = name.substring(0, name.length() - 4);
+        return Character.toUpperCase(name.charAt(0)) + name.substring(1).replace('_', ' ');
     }
 
     /** The face with the most to paint, which for doors isn't the top. */
@@ -255,7 +278,7 @@ public final class BlockShape {
             for (int x = 0; x < N; x++) {
                 float nearest = Float.NEGATIVE_INFINITY;
                 for (ShapeModel.Face f : model.faces) {
-                    if (f.piece != 0 || f.out[2] < 0.3f) continue;
+                    if (f.piece != 0 && !model.hasBlockParts() || f.out[2] < 0.3f) continue;
                     int[] uv = new int[2];
                     float depth = f.hit(x - 7.5f, 7.5f - y, uv);
                     if (Float.isNaN(depth) || depth <= nearest) continue;

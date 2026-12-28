@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.entity.layers.EquipmentLayerRenderer;
 import net.minecraft.client.resources.model.EquipmentClientInfo;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.equipment.EquipmentAsset;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -27,24 +28,24 @@ public class EquipmentLayerRendererMixin {
 
     /** The key of the armour, or null if this is something else (saddles, elytra, wolf armour...). */
     @Unique
-    private static Identifier paintedvoid$key(EquipmentClientInfo.LayerType type, ResourceKey<EquipmentAsset> asset) {
+    private static Identifier paintedvoid$key(EquipmentClientInfo.LayerType type, ResourceKey<EquipmentAsset> asset, ItemStack stack) {
         return switch (type) {
-            case HUMANOID, HUMANOID_LEGGINGS, HUMANOID_BABY -> PaintKeys.armor(asset);
+            case HUMANOID, HUMANOID_LEGGINGS, HUMANOID_BABY -> ClientPaints.armorKey(PaintKeys.armor(asset), stack);
             default -> null;
         };
     }
 
     @Inject(method = RENDER, at = @At("HEAD"), cancellable = true)
     private void paintedvoid$hide(CallbackInfoReturnable<Integer> cir, @Local(argsOnly = true) EquipmentClientInfo.LayerType type,
-                                  @Local(argsOnly = true) ResourceKey<EquipmentAsset> asset, @Local(argsOnly = true, ordinal = 2) int order) {
-        Identifier key = paintedvoid$key(type, asset);
+                                  @Local(argsOnly = true) ResourceKey<EquipmentAsset> asset, @Local(argsOnly = true) ItemStack stack, @Local(argsOnly = true, ordinal = 2) int order) {
+        Identifier key = paintedvoid$key(type, asset, stack);
         if (key != null && ClientPaints.get(key) == null && ClientOptions.is(PaintOption.HIDE_UNPAINTED_BLOCKS)) cir.setReturnValue(order);
     }
 
     @ModifyVariable(method = RENDER, at = @At("STORE"), name = "layerTexture")
     private Identifier paintedvoid$texture(Identifier tex, @Local(argsOnly = true) EquipmentClientInfo.LayerType type,
-                                           @Local(argsOnly = true) ResourceKey<EquipmentAsset> asset) {
-        Identifier key = paintedvoid$key(type, asset);
+                                           @Local(argsOnly = true) ResourceKey<EquipmentAsset> asset, @Local(argsOnly = true) ItemStack stack) {
+        Identifier key = paintedvoid$key(type, asset, stack);
         if (key == null || ClientPaints.get(key) == null) return tex;
         return type == EquipmentClientInfo.LayerType.HUMANOID_BABY ? ShapeTextures.babyArmor(key)
                 : ShapeTextures.armor(key, type == EquipmentClientInfo.LayerType.HUMANOID_LEGGINGS);
@@ -54,8 +55,8 @@ public class EquipmentLayerRendererMixin {
     @ModifyExpressionValue(method = RENDER, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/entity/layers/EquipmentLayerRenderer;getColorForLayer(Lnet/minecraft/client/resources/model/EquipmentClientInfo$Layer;I)I"))
     private int paintedvoid$noTint(int color, @Local(argsOnly = true) EquipmentClientInfo.LayerType type,
-                                   @Local(argsOnly = true) ResourceKey<EquipmentAsset> asset) {
-        Identifier key = paintedvoid$key(type, asset);
+                                   @Local(argsOnly = true) ResourceKey<EquipmentAsset> asset, @Local(argsOnly = true) ItemStack stack) {
+        Identifier key = paintedvoid$key(type, asset, stack);
         return key != null && ClientPaints.get(key) != null ? -1 : color;
     }
 }

@@ -117,8 +117,9 @@ final class OriginalTexture {
         int[] out = new int[PaintKeys.MAX_PIXELS];
         boolean any;
         if (PaintKeys.isArmorKey(key)) {
-            String asset = key.getPath().substring("armor/".length());
-            boolean leather = key.equals(Identifier.withDefaultNamespace("armor/leather"));
+            Identifier set = PaintKeys.armorSet(key);
+            String asset = set.getPath().substring("armor/".length());
+            boolean leather = set.equals(Identifier.withDefaultNamespace("armor/leather"));
             any = armor(out, key, "humanoid/" + asset, 0, leather) | armor(out, key, "humanoid_leggings/" + asset, 32, leather);
         } else {
             any = readInto(out, Identifier.withDefaultNamespace("textures/entity/shield/shield_base_nopattern.png"), 0, 64, -1);

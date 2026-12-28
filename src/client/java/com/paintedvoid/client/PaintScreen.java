@@ -27,6 +27,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * The pixel editor that opens when you break something nobody has painted yet.
@@ -49,9 +51,31 @@ public class PaintScreen extends Screen {
     private static final float[][] NORMALS = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
     private static final List<Integer> RECENT = new ArrayList<>();
 
-    private enum Tool { BRUSH, ERASER, FILL, PICKER, SELECT }
+    private enum Tool {
+        BRUSH("Brush [B]", "Brush"), SOFT("Soft [O]", "Soft"), SPRAY("Spray [P]", "Spray"), ERASER("Eraser [E]", "Erase"), FILL("Fill [F]", "Fill"),
+        PICKER("Picker [I]", "Pick"), SELECT("Select [S]", "Select");
+
+        /** The short one is for two buttons next to each other. */
+        final String label, shortLabel;
+        /** How different the pixels can be from the color. Every tool keeps its own while the game runs, like the settings below. */
+        float variation;
+
+        Tool(String label, String shortLabel) {
+            this.label = label;
+            this.shortLabel = shortLabel;
+        }
+
+        boolean paints() { return this == BRUSH || this == SOFT || this == SPRAY || this == FILL; }
+
+        boolean drags() { return this == BRUSH || this == SOFT || this == ERASER; }
+
+        static { SPRAY.variation = 0.2f; }
+    }
 
     private static final int MAX_BRUSH = 8;
+    /** How different the colors can be that the fill tool goes over, how much the soft brush covers, and how many pixels the spray hits. */
+    private static float spread, cover = 1, amount = 0.25f;
+    private static int spraySize = 5;
     /** How strongly the normal texture shows while tracing. Stays the same for the next painting. */
     private static float traceOpacity = 0.5f;
 
@@ -90,6 +114,9 @@ public class PaintScreen extends Screen {
     private final boolean[] linked = {true, true, true, true, true, true};
     private int face = 1; // the face on the canvas (Direction ordinal)
     private int brushSize = 1;
+    private Stroke stroke;
+    /** Is there only room for two tools next to each other? */
+    private boolean compact;
     private double scrolled;
     private Selection selection;
     private int selectX, selectY; // where the selection started
@@ -103,6 +130,13 @@ public class PaintScreen extends Screen {
     private float yaw = -35f, pitch = 28f;
 
     private final HistoryPanel history = new HistoryPanel(e -> clipboard = new Clip(e.w(), e.h(), e.px()));
+    private final EffectsPanel effects = new EffectsPanel(this::setEffects);
+    /** Is there room for the effects next to everything else? Otherwise they take the place of the preview while they're open. */
+    private boolean roomyEffects;
+    private static boolean effectsOpen;
+    /** The painting without the effects, or null if there are none, and the parts of it that they're on. */
+    private int[] plain;
+    private List<Match.Area> affected = List.of();
     /** Is there room for the history next to the tools? In narrow windows it takes their place while it's open. */
     private boolean roomy, historyOpen;
 
@@ -120,6 +154,7 @@ public class PaintScreen extends Screen {
     private final List<Button> toolButtons = new ArrayList<>();
     private final Button[] tabs = new Button[6];
     private Button mirrorBtn, traceBtn, originalBtn, otherSideBtn, sizeBtn, doneBtn, allBtn, fillBtn;
+    private Slider spreadSlider, varySlider, coverSlider, amountSlider;
     private EditBox hexField;
     private boolean updatingHex;
 
@@ -137,6 +172,7 @@ public class PaintScreen extends Screen {
         int[] painted = ClientPaints.get(key);
         if (painted != null && isSolid()) painted = PaintKeys.toImage(key, painted);
         if (painted != null && painted.length == pixels.length) System.arraycopy(painted, 0, pixels, 0, pixels.length);
+        if (painted == null && PaintKeys.isArmorPiece(key)) startFromSet();
         if (faces == 1) face = 0;
         else if (block.model != null) face = block.mainFace;
         this.liquid = PaintKeys.isLiquid(key);
@@ -149,6 +185,14 @@ public class PaintScreen extends Screen {
         this.original = reference != null && shape == null && block != null && block.model != null ? PaintKeys.toImage(key, reference) : reference;
         this.match = createMatch();
         setColorFromHsv();
+    }
+
+    /** In worlds from before 2.4.0, the piece looks like the painting of the whole set so far. */
+    private void startFromSet() {
+        int[] set = ClientPaints.get(PaintKeys.armorSet(key));
+        if (set == null || set.length != pixels.length) return;
+        boolean[] used = shape.used(-1);
+        for (int i = 0; i < used.length; i++) if (used[i]) pixels[i] = set[i];
     }
 
     private Match createMatch() {
@@ -180,9 +224,13 @@ public class PaintScreen extends Screen {
         int besideHistory = (width - HistoryPanel.SPACE - 316) / N;
         roomy = besideHistory >= Math.min(cell, 10);
         if (roomy) cell = Math.min(cell, besideHistory);
+        // the buttons at the bottom are wider than the preview
+        int besideBoth = (width - HistoryPanel.SPACE - EffectsPanel.SPACE - 350) / N;
+        roomyEffects = roomy && besideBoth >= Math.min(cell, 10);
+        if (roomyEffects) cell = Math.min(cell, besideBoth);
         int canvasW = cell * N;
         int total = 70 + 8 + canvasW + 10 + 104 + 12 + 100;
-        int left = Math.max(roomy ? HistoryPanel.SPACE + 2 : 2, (width - total) / 2);
+        int left = Math.max(roomy ? HistoryPanel.SPACE + 2 : 2, Math.min((width - total) / 2, roomyEffects ? width - EffectsPanel.SPACE - total - 34 : width));
         middle = roomy ? left + total / 2 : width / 2;
         canvasX = left + 78;
         viewX = canvasX;
@@ -193,7 +241,8 @@ public class PaintScreen extends Screen {
         pickSize = 76;
         hueY = pickY + pickSize + 4;
         prevX = pickX + 104 + 12;
-        prevY = canvasY + (shape == null ? 12 : 17); // below the title, or the button for the other side
+        int previewY = Math.max(canvasY, roomyEffects ? 0 : tabY + 17); // the button for the effects comes first
+        prevY = previewY + (shape == null ? 12 : 17); // below the title, or the button for the other side
         // Done / Later sit at the bottom of the preview column
         int doneY = height - 48;
         matchColors = ClientOptions.is(PaintOption.MATCH_COLORS);
@@ -208,22 +257,33 @@ public class PaintScreen extends Screen {
         textY = showsOriginal() ? originalY + prevSize + 3 : originalY;
 
         // In low windows the buttons start above the canvas, or "All faces" would be cut off
-        int rows = (block ? 11 : 10) + (trace ? 1 : 0) + (roomy ? 0 : 1), gaps = block ? 12 : 6;
+        Tool[] tools = Tool.values();
+        int rows = tools.length + (block ? 8 : 7) + (trace ? 1 : 0) + (roomy ? 0 : 1), gaps = block ? 12 : 6;
+        compact = (height - 32 - gaps) / rows - 2 < 14;
+        int toolRows = compact ? (tools.length + 1) / 2 : tools.length;
+        rows += toolRows - tools.length;
         int bh = Math.min(18, (height - 32 - gaps) / rows - 2);
         int columnH = rows * (bh + 2) + gaps - 2;
         int bx = left, by = Math.clamp(height - columnH - 12, 28, canvasY), bw = 70;
         int historyY = by;
         if (!roomy) by += bh + 2; // below the button for the history
-        String[] names = {"Brush [B]", "Eraser [E]", "Fill [F]", "Picker [I]", "Select [S]"};
-        for (int i = 0; i < names.length; i++) {
-            Tool t = Tool.values()[i];
-            Button b = Button.builder(Component.literal(names[i]), btn -> { setTool(t); refreshButtons(); })
-                    .bounds(bx, by + i * (bh + 2), bw, bh).build();
-            toolButtons.add(addRenderableWidget(b));
+        for (int i = 0; i < tools.length; i++) {
+            Tool t = tools[i];
+            Button.Builder b = Button.builder(Component.empty(), btn -> { setTool(t); refreshButtons(); });
+            if (compact) b.bounds(bx + i % 2 * bw / 2, by + i / 2 * (bh + 2), bw / 2, bh).tooltip(Tooltip.create(Component.literal(t.label)));
+            else b.bounds(bx, by + i * (bh + 2), bw, bh);
+            toolButtons.add(addRenderableWidget(b.build()));
         }
-        by += names.length * (bh + 2) + 6;
-        sizeBtn = addRenderableWidget(Button.builder(Component.empty(), b -> { brushSize = brushSize < 3 ? brushSize + 1 : 1; refreshButtons(); })
+        by += toolRows * (bh + 2) + 6;
+        // three rows for the settings of the tool, which only show if it has them
+        sizeBtn = addRenderableWidget(Button.builder(Component.empty(), b -> { nextSize(); refreshButtons(); })
                 .bounds(bx, by, bw, bh).tooltip(Tooltip.create(Component.literal("Scroll for bigger ones"))).build());
+        spreadSlider = addRenderableWidget(new Slider(bx, by, bw, bh, "Spread: ", "How different the colors can be that this goes over", () -> spread, v -> spread = v));
+        by += bh + 2;
+        varySlider = addRenderableWidget(new Slider(bx, by, bw, bh, "Vary: ", "Random color variation. Every pixel gets a slightly different color.", () -> tool.variation, v -> tool.variation = v));
+        by += bh + 2;
+        coverSlider = addRenderableWidget(new Slider(bx, by, bw, bh, "Cover: ", "How much of the color goes on. With a low one, dark and light colors add shading to what's already painted.", () -> cover, v -> cover = v));
+        amountSlider = addRenderableWidget(new Slider(bx, by, bw, bh, "Amount: ", "How many pixels it sprays", () -> amount, v -> amount = v));
         mirrorBtn = addRenderableWidget(Button.builder(Component.empty(), b -> { mirror = !mirror; refreshButtons(); })
                 .bounds(bx, by + (bh + 2), bw, bh).build());
         traceBtn = addRenderableWidget(Button.builder(Component.empty(), b -> toggleTrace())
@@ -233,7 +293,7 @@ public class PaintScreen extends Screen {
         if (shape != null) otherSideBtn = addRenderableWidget(Button.builder(Component.empty(), b -> {
             PersonalOptions.setShowOtherSide(!PersonalOptions.showOtherSide());
             rebuildWidgets();
-        }).bounds(prevX, canvasY, 100, 14).build());
+        }).bounds(prevX, previewY, 100, 14).build());
         originalBtn = addRenderableWidget(Button.builder(Component.empty(), b -> {
             PersonalOptions.setShowOriginal(!PersonalOptions.showOriginal());
             rebuildWidgets();
@@ -241,7 +301,7 @@ public class PaintScreen extends Screen {
         originalBtn.active = reference != null;
         originalBtn.setTooltip(Tooltip.create(Component.literal(reference == null ? "This has no normal texture" : "Right-click a pixel of it to pick its colour")));
         if (trace) {
-            addRenderableWidget(new TraceSlider(bx, by + 3 * (bh + 2), bw, bh));
+            addRenderableWidget(new Slider(bx, by + 3 * (bh + 2), bw, bh, "", "How strongly the normal texture shows", () -> traceOpacity, v -> traceOpacity = v));
             by += bh + 2; // everything below moves down
         }
         addRenderableWidget(Button.builder(Component.literal("Undo [^Z]"), b -> undo())
@@ -264,7 +324,7 @@ public class PaintScreen extends Screen {
         if (roomy) history.show(font, 8, tabY, 18, height - 8, this::addRenderableWidget);
         else {
             if (historyOpen) {
-                for (var child : children()) if (child instanceof AbstractWidget w && w.getX() == bx) w.setVisible(false);
+                for (var child : children()) if (child instanceof AbstractWidget w && w.getX() >= bx && w.getX() < bx + bw) w.setVisible(false);
                 history.show(font, bx, historyY + bh + 2, bh, height - 8, this::addRenderableWidget);
             }
             addRenderableWidget(Button.builder(Component.literal(historyOpen ? "< Tools" : "History"), b -> toggleHistory())
@@ -276,7 +336,7 @@ public class PaintScreen extends Screen {
             for (int i = 0; i < n; i++) {
                 int pc = i - 1;
                 String label = pc < 0 ? "All" : shape.pieces[pc];
-                if (tw < 38) label = label.substring(0, Math.min(label.length(), tw < 24 ? 1 : 4));
+                if (tw < 38) label = label.substring(0, Math.min(label.length(), tw < 20 ? 1 : tw < 28 ? 3 : 4));
                 pieceTabs.add(addRenderableWidget(Button.builder(Component.literal(label), b -> selectPiece(pc))
                         .bounds(canvasX + i * (tw + 2), tabY, tw, 16).build()));
             }
@@ -290,23 +350,50 @@ public class PaintScreen extends Screen {
         addRenderableWidget(hexField);
         palY = hueY + 34 + extra;
 
+        // versions before 2.4.0 don't know what to do with the last button
+        boolean canPass = ClientPlayNetworking.canSend(Payloads.PassPaint.ID);
+        // in narrow windows this column is cut off, but these have to stay in reach
+        int buttonX = Math.min(prevX, Math.max(pickX + 80, width - 102));
+        int buttonW = Math.clamp(width - buttonX - 2, 50, canPass ? 134 : 100), half = canPass ? (buttonW - 2) / 2 : buttonW;
         doneBtn = addRenderableWidget(Button.builder(Component.empty(), b -> done())
-                .bounds(prevX, doneY, 100, 20).build());
+                .bounds(buttonX, doneY, half, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Later"), b -> onClose())
-                .bounds(prevX, doneY + 22, 100, 20).build());
+                .bounds(buttonX + buttonW - half, canPass ? doneY : doneY + 22, half, 20).build());
+        if (canPass) addRenderableWidget(Button.builder(Component.literal("Let someone else do this"), b -> pass())
+                .bounds(buttonX, doneY + 22, buttonW, 20).tooltip(Tooltip.create(Component.literal("You can't paint this for 2 minutes"))).build());
+        effects.hide();
+        if (roomyEffects) effects.show(width - EffectsPanel.WIDTH - 8, tabY, EffectsPanel.WIDTH, height - 8, this::addRenderableWidget);
+        else {
+            boolean open = effectsOpen;
+            addRenderableWidget(Button.builder(Component.literal(open ? "< Preview" : "Effects"), b -> {
+                effectsOpen = !open;
+                rebuildWidgets();
+            }).bounds(buttonX, tabY, Math.min(buttonW, 100), 14).build());
+            if (open) {
+                originalBtn.setVisible(false);
+                if (otherSideBtn != null) otherSideBtn.setVisible(false);
+                effects.show(buttonX, tabY + 17, buttonW, statusY - 1, this::addRenderableWidget);
+            }
+        }
         refreshButtons();
         updateHexField();
     }
 
+    private boolean showsColumn() { return roomyEffects || !effectsOpen; }
+
     /** For 3D shapes it's only the other side, because the canvas is a preview already. */
-    private boolean showsPreview() { return shape == null || PersonalOptions.showOtherSide(); }
+    private boolean showsPreview() { return showsColumn() && (shape == null || PersonalOptions.showOtherSide()); }
 
-    private boolean showsOriginal() { return reference != null && PersonalOptions.showOriginal(); }
+    private boolean showsOriginal() { return showsColumn() && reference != null && PersonalOptions.showOriginal(); }
 
-    /** The host can change this at any time. */
     @Override
     public void tick() {
         super.tick();
+        if (dragging == 1 && tool == Tool.SPRAY && stroke != null) {
+            int[] at = pixelAt(lastMouseX, lastMouseY);
+            if (at != null) applyTool(at, lastMouseX, lastMouseY, false, false);
+        }
+        // the host can change these at any time
         if (matchColors != ClientOptions.is(PaintOption.MATCH_COLORS) || matchOutlines != ClientOptions.is(PaintOption.MATCH_OUTLINES)) rebuildWidgets();
     }
 
@@ -345,18 +432,33 @@ public class PaintScreen extends Screen {
         rebuildWidgets();
     }
 
-    private static class TraceSlider extends AbstractSliderButton {
-        TraceSlider(int x, int y, int width, int height) {
-            super(x, y, width, height, Component.empty(), traceOpacity);
-            setTooltip(Tooltip.create(Component.literal("How strongly the normal texture shows")));
+    /** From 0 to 100%. */
+    private static class Slider extends AbstractSliderButton {
+        private final String label;
+        private final Supplier<Float> get;
+        private final Consumer<Float> set;
+
+        Slider(int x, int y, int width, int height, String label, String tooltip, Supplier<Float> get, Consumer<Float> set) {
+            super(x, y, width, height, Component.empty(), get.get());
+            this.label = label;
+            this.get = get;
+            this.set = set;
+            setTooltip(Tooltip.create(Component.literal(tooltip)));
+            updateMessage();
+        }
+
+        /** The value can be another one after changing the tool. */
+        void refresh(boolean show) {
+            setVisible(show);
+            value = get.get();
             updateMessage();
         }
 
         @Override
-        protected void updateMessage() { setMessage(Component.literal(Math.round(value * 100) + "%")); }
+        protected void updateMessage() { setMessage(Component.literal(label + Math.round(value * 100) + "%")); }
 
         @Override
-        protected void applyValue() { traceOpacity = (float) value; }
+        protected void applyValue() { set.accept((float) value); }
     }
 
     /** A pixel of the normal texture, as see-through as the slider says. */
@@ -366,10 +468,17 @@ public class PaintScreen extends Screen {
 
     private void refreshButtons() {
         for (int i = 0; i < toolButtons.size(); i++) {
-            String base = toolButtons.get(i).getMessage().getString().replace("> ", "");
-            toolButtons.get(i).setMessage(Component.literal(Tool.values()[i] == tool ? "> " + base : base));
+            Tool t = Tool.values()[i];
+            toolButtons.get(i).setMessage(compact ? Component.literal(t.shortLabel).withStyle(t == tool ? ChatFormatting.YELLOW : ChatFormatting.WHITE)
+                    : Component.literal(t == tool ? "> " + t.label : t.label));
         }
-        sizeBtn.setMessage(Component.literal("Size: " + brushSize));
+        boolean shown = roomy || !historyOpen;
+        sizeBtn.setVisible(shown && tool != Tool.FILL);
+        spreadSlider.refresh(shown && tool == Tool.FILL);
+        varySlider.refresh(shown && tool.paints());
+        coverSlider.refresh(shown && tool == Tool.SOFT);
+        amountSlider.refresh(shown && tool == Tool.SPRAY);
+        sizeBtn.setMessage(Component.literal("Size: " + (tool == Tool.SPRAY ? spraySize : brushSize)));
         mirrorBtn.setMessage(Component.literal("Mirror: " + (mirror ? "ON" : "off")));
         traceBtn.setMessage(Component.literal("Trace: " + (trace ? "ON" : "off")));
         if (otherSideBtn != null) otherSideBtn.setMessage(Component.literal("Other side: " + (showsPreview() ? "on" : "off")));
@@ -396,6 +505,7 @@ public class PaintScreen extends Screen {
 
     /** Click a face: edit just that one. Shift-click: add it to (or take it out of) the faces you're editing. */
     private void selectFace(int f) {
+        keepEffects();
         if (minecraft.hasShiftDown()) { toggleFace(f); return; }
         face = f;
         Arrays.fill(linked, false);
@@ -405,6 +515,7 @@ public class PaintScreen extends Screen {
 
     /** Adding a face copies the face you're looking at onto it, so they match from then on. */
     private void toggleFace(int f) {
+        keepEffects();
         if (linked[f]) {
             if (linkedCount() == 1) return;
             linked[f] = false;
@@ -419,6 +530,7 @@ public class PaintScreen extends Screen {
 
     /** Turning "All faces" on copies the face you're looking at onto every side. */
     private void setAllFaces(boolean on) {
+        keepEffects();
         if (on && !allFaces()) {
             pushUndo();
             Arrays.fill(linked, true);
@@ -506,22 +618,53 @@ public class PaintScreen extends Screen {
     // ------------------------------------------------------------------ painting
 
     private void pushUndo() {
+        keepEffects();
         undo.push(pixels.clone());
         while (undo.size() > 64) undo.removeLast();
     }
 
     private void undo() {
+        endStroke();
+        keepEffects();
         if (!undo.isEmpty()) System.arraycopy(undo.pop(), 0, pixels, 0, pixels.length);
+    }
+
+    /** They start from the painting without them every time, so that they can still be changed. */
+    private void setEffects(List<PaintEffect> list) {
+        endStroke();
+        if (plain == null) {
+            pushUndo();
+            plain = pixels.clone();
+            affected = editedAreas();
+        }
+        System.arraycopy(plain, 0, pixels, 0, pixels.length);
+        for (PaintEffect effect : list) effect.apply(pixels, imageWidth(), affected);
+        syncAll();
+        if (!list.isEmpty()) return;
+        plain = null;
+        undo.pop(); // nothing has changed
+    }
+
+    /** From now on they're a part of the painting. Undo takes all of them back. */
+    private void keepEffects() {
+        if (plain == null) return;
+        plain = null;
+        effects.clear();
+    }
+
+    /** What's selected, or else the face on the canvas or the sides of the shape that show. */
+    private List<Match.Area> editedAreas() {
+        int top = shape == null ? face * N : 0;
+        if (selection != null) return List.of(new Match.Area(selection.x1, selection.y1 + top, selection.x2, selection.y2 + top));
+        if (shape == null) return List.of(canvasArea());
+        return shape.faces.stream().filter(this::shows).map(f -> new Match.Area(f.uMin(), f.vMin(), f.uMax(), f.vMax())).distinct().toList();
     }
 
     private void fillFace() {
         pushUndo();
-        if (shape != null) {
-            boolean[] used = shape.used(piece);
-            for (int i = 0; i < used.length; i++) if (used[i]) pixels[i] = brushColor();
-            return;
-        }
-        Arrays.fill(pixels, off(), off() + P, brushColor());
+        Stroke all = new Stroke(pixels, imageWidth(), brushColor(), Tool.FILL.variation, mirror && shape == null);
+        all.on(shape != null ? new Match.Area(0, 0, shape.texW, shape.texH) : canvasArea());
+        all.everything(shape != null ? shape.used(piece) : null);
         syncAll();
     }
 
@@ -531,60 +674,72 @@ public class PaintScreen extends Screen {
     }
 
     private int cursorSize() {
-        return tool == Tool.BRUSH || tool == Tool.ERASER ? brushSize : 1;
+        return tool == Tool.SPRAY ? spraySize : tool.drags() ? brushSize : 1;
+    }
+
+    /** Clicking the button goes through a few sizes, the rest are only for scrolling. */
+    private void nextSize() {
+        if (tool == Tool.SPRAY) spraySize = spraySize < MAX_BRUSH ? Math.min(spraySize + 2, MAX_BRUSH) : 2;
+        else brushSize = brushSize < 3 ? brushSize + 1 : 1;
+    }
+
+    private int imageWidth() { return shape != null ? shape.texW : N; }
+
+    /** The face on the canvas, in the image with all of them. */
+    private Match.Area canvasArea() { return new Match.Area(0, face * N, N, (face + 1) * N); }
+
+    /** Nothing more is painted until the mouse is pressed again. */
+    private void endStroke() {
+        stroke = null;
+        if (dragging == 1) dragging = 8;
     }
 
     private void setTool(Tool t) {
+        if (t != tool) endStroke();
         tool = t;
         pasting = false;
         selection = null;
     }
 
-    /** @param x where the brush starts, which can be outside of the canvas */
-    private void plot(int x, int y, int c) {
-        int o = off();
-        for (int dy = 0; dy < brushSize; dy++)
-            for (int dx = 0; dx < brushSize; dx++) {
-                int px = x + dx, py = y + dy;
-                if (px < 0 || py < 0 || px >= N || py >= N) continue;
-                pixels[o + py * N + px] = c;
-                if (mirror) pixels[o + py * N + (N - 1 - px)] = c;
-            }
-        syncAll();
-    }
-
-    private void fill(int x, int y, int c) {
-        int o = off();
-        int target = pixels[o + y * N + x];
-        if (target == c) return;
-        Deque<int[]> q = new ArrayDeque<>();
-        q.add(new int[]{x, y});
-        while (!q.isEmpty()) {
-            int[] p = q.poll();
-            if (p[0] < 0 || p[1] < 0 || p[0] >= N || p[1] >= N || pixels[o + p[1] * N + p[0]] != target) continue;
-            pixels[o + p[1] * N + p[0]] = c;
-            q.add(new int[]{p[0] + 1, p[1]}); q.add(new int[]{p[0] - 1, p[1]});
-            q.add(new int[]{p[0], p[1] + 1}); q.add(new int[]{p[0], p[1] - 1});
-        }
-        if (mirror) {
-            int mx = N - 1 - x;
-            if (pixels[o + y * N + mx] != c) fill(mx, y, c);
-        }
-        syncAll();
-    }
-
-    /** @param at see canvasCell */
-    private void applyTool(int[] at, boolean start, boolean rightClick) {
-        int x = at[0], y = at[1];
-        int here = pixels[off() + y * N + x];
+    /** @param at see canvasCell and pickShape */
+    private void applyTool(int[] at, double mx, double my, boolean start, boolean rightClick) {
+        ShapeModel.Face f = shape == null ? null : shape.faces.get(at[2]);
+        int top = f == null ? face * N : 0, x = at[0], y = at[1] + top;
+        int here = pixels[y * imageWidth() + x];
         if (rightClick) { pickColor(here); return; } // right click = pick colour
-        switch (tool) {
-            case BRUSH -> { if (start) { pushUndo(); remember(color); } plot(at[2], at[3], brushColor()); }
-            case ERASER -> { if (start) pushUndo(); plot(at[2], at[3], 0); }
-            case FILL -> { if (start) { pushUndo(); remember(color); fill(x, y, brushColor()); } }
-            case PICKER -> { if (start) { pickColor(here); tool = Tool.BRUSH; refreshButtons(); } }
-            case SELECT -> {}
+        if (tool == Tool.PICKER && start) {
+            pickColor(here);
+            tool = Tool.BRUSH;
+            refreshButtons();
+            return;
         }
+        if (tool == Tool.PICKER || tool == Tool.SELECT) return;
+        if (start) {
+            pushUndo();
+            if (tool != Tool.ERASER) remember(color);
+            stroke = new Stroke(pixels, imageWidth(), tool == Tool.ERASER ? 0 : brushColor(), tool.variation, mirror);
+        }
+        if (stroke == null) return;
+        stroke.on(f == null ? canvasArea() : new Match.Area(f.uMin(), f.vMin(), f.uMax(), f.vMax()));
+        int brush = f == null ? 2 : 3;
+        double exactX, exactY;
+        if (f == null) {
+            exactX = (mx - canvasX) / cell;
+            exactY = (my - canvasY) / cell + top;
+        } else {
+            float[] uv = onSide(mainView(), f, mx, my);
+            exactX = uv[0];
+            exactY = uv[1];
+        }
+        switch (tool) {
+            case BRUSH, ERASER -> stroke.square(at[brush], at[brush + 1] + top, brushSize);
+            case SOFT -> stroke.soft(exactX, exactY, brushSize, cover);
+            // holding it still sprays on, but slower than clicking
+            case SPRAY -> stroke.spray(exactX, exactY, spraySize, start ? amount : amount * 0.15f);
+            case FILL -> { if (start) stroke.fill(x, y, spread); }
+            default -> {}
+        }
+        syncAll();
     }
 
     // ------------------------------------------------------------------ select, copy and paste
@@ -596,6 +751,7 @@ public class PaintScreen extends Screen {
     }
 
     private void startSelection(int[] at) {
+        keepEffects();
         selectX = at[0];
         selectY = at[1];
         selection = new Selection(at[0], at[1], at[0] + 1, at[1] + 1, shape == null ? null : shape.faces.get(at[2]));
@@ -674,6 +830,12 @@ public class PaintScreen extends Screen {
         if (!isGoodEnough()) return;
         submitted = true;
         ClientPlayNetworking.send(new Payloads.SubmitPaint(key, shape != null ? shape.texW : 0, isSolid() ? PaintKeys.fromImage(key, pixels) : pixels.clone()));
+        onClose();
+    }
+
+    private void pass() {
+        submitted = true;
+        ClientPlayNetworking.send(new Payloads.PassPaint(key));
         onClose();
     }
 
@@ -757,6 +919,7 @@ public class PaintScreen extends Screen {
     // ------------------------------------------------------------------ 3D shape painting
 
     private void selectPiece(int pc) {
+        keepEffects();
         piece = pc;
         selection = null; // it may be on a piece that's hidden now
         refreshButtons();
@@ -911,47 +1074,6 @@ public class PaintScreen extends Screen {
         return best;
     }
 
-    private void plotShape(int u, int v, ShapeModel.Face f, int c) {
-        for (int dy = 0; dy < brushSize; dy++)
-            for (int dx = 0; dx < brushSize; dx++) {
-                int uu = u + dx, vv = v + dy;
-                if (uu < f.uMin() || uu >= f.uMax() || vv < f.vMin() || vv >= f.vMax()) continue;
-                pixels[vv * shape.texW + uu] = c;
-                if (mirror) pixels[vv * shape.texW + (f.uMin() + f.uMax() - 1 - uu)] = c;
-            }
-    }
-
-    private void fillShape(int u, int v, ShapeModel.Face f, int c) {
-        int w = shape.texW, target = pixels[v * w + u];
-        if (target == c) return;
-        Deque<int[]> q = new ArrayDeque<>();
-        q.add(new int[]{u, v});
-        while (!q.isEmpty()) {
-            int[] p = q.poll();
-            if (p[0] < f.uMin() || p[0] >= f.uMax() || p[1] < f.vMin() || p[1] >= f.vMax() || pixels[p[1] * w + p[0]] != target) continue;
-            pixels[p[1] * w + p[0]] = c;
-            q.add(new int[]{p[0] + 1, p[1]}); q.add(new int[]{p[0] - 1, p[1]});
-            q.add(new int[]{p[0], p[1] + 1}); q.add(new int[]{p[0], p[1] - 1});
-        }
-        if (mirror) {
-            int mu = f.uMin() + f.uMax() - 1 - u;
-            if (pixels[v * w + mu] != c) fillShape(mu, v, f, c);
-        }
-    }
-
-    private void applyShapeTool(int[] hit, boolean start, boolean rightClick) {
-        ShapeModel.Face f = shape.faces.get(hit[2]);
-        int here = pixels[hit[1] * shape.texW + hit[0]];
-        if (rightClick) { pickColor(here); return; }
-        switch (tool) {
-            case BRUSH -> { if (start) { pushUndo(); remember(color); } plotShape(hit[3], hit[4], f, brushColor()); }
-            case ERASER -> { if (start) pushUndo(); plotShape(hit[3], hit[4], f, 0); }
-            case FILL -> { if (start) { pushUndo(); remember(color); fillShape(hit[0], hit[1], f, brushColor()); } }
-            case PICKER -> { if (start) { pickColor(here); tool = Tool.BRUSH; refreshButtons(); } }
-            case SELECT -> {}
-        }
-    }
-
     /** A pixel or an edge of the shape, so that all of them can be drawn from back to front. */
     private record Piece(float depth, float[] a, float[] b, float[] c, float[] d, int color) {}
 
@@ -1077,7 +1199,7 @@ public class PaintScreen extends Screen {
             previewMoved = false;
             if (hit != null && event.isLeftMouse()) {
                 dragging = 1;
-                applyShapeTool(hit, true, false);
+                applyTool(hit, mx, my, true, false);
             } else {
                 dragging = 6; // spin (right-click without moving = pick colour)
             }
@@ -1086,7 +1208,7 @@ public class PaintScreen extends Screen {
         int[] c = canvasCell(mx, my);
         if (c != null) {
             dragging = 1;
-            applyTool(c, true, event.isRightMouse());
+            applyTool(c, mx, my, true, event.isRightMouse());
             return true;
         }
         if (shape == null && faces == 1 && event.isRightMouse() && inOriginal(mx, my)) {
@@ -1135,9 +1257,10 @@ public class PaintScreen extends Screen {
         if (history.mouseDragged(my)) return true;
         if (dragging == 7) dragSelection(mx, my);
         if (dragging >= 7) return true;
-        if (dragging == 1 && shape != null) {
-            int[] hit = pickShape(shape, mainView(), mx, my);
-            if (hit != null && (tool == Tool.BRUSH || tool == Tool.ERASER) && event.isLeftMouse()) applyShapeTool(hit, false, false);
+        if (dragging == 1) {
+            int[] at = pixelAt(mx, my);
+            if (at == null && stroke != null) stroke.lift();
+            if (at != null && tool.drags() && event.isLeftMouse()) applyTool(at, mx, my, false, false);
             return true;
         }
         if (dragging == 6) {
@@ -1146,11 +1269,6 @@ public class PaintScreen extends Screen {
                 sYaw += (float) dx * 1.5f;
                 sPitch = Math.clamp(sPitch + (float) dy * 1.5f, -89f, 89f);
             }
-            return true;
-        }
-        if (dragging == 1) {
-            int[] c = canvasCell(mx, my);
-            if (c != null && (tool == Tool.BRUSH || tool == Tool.ERASER) && event.isLeftMouse()) applyTool(c, false, false);
             return true;
         }
         if (dragging == 4) {
@@ -1172,24 +1290,26 @@ public class PaintScreen extends Screen {
             pickColor(originalAt(mx, my));
         } else if (dragging == 6 && !previewMoved && event.isRightMouse()) {
             int[] hit = pickShape(shape, mainView(), mx, my);
-            if (hit != null) applyShapeTool(hit, true, true);
+            if (hit != null) applyTool(hit, mx, my, true, true);
         }
         if (dragging == 4 && !previewMoved) {
             int f = faceAt(mx, my);
             if (f >= 0) selectFace(f);
         }
         dragging = 0;
+        stroke = null;
         history.mouseReleased();
         return super.mouseReleased(event);
     }
 
     @Override
     public boolean mouseScrolled(double mx, double my, double dx, double dy) {
-        if (super.mouseScrolled(mx, my, dx, dy) || history.mouseScrolled(mx, my, dy)) return true;
+        if (super.mouseScrolled(mx, my, dx, dy) || history.mouseScrolled(mx, my, dy) || effects.contains(mx, my)) return true;
         scrolled += dy; // touchpads scroll in small steps
         int steps = (int) scrolled;
         scrolled -= steps;
-        brushSize = Math.clamp(brushSize + steps, 1, MAX_BRUSH);
+        if (tool == Tool.SPRAY) spraySize = Math.clamp(spraySize + steps, 1, MAX_BRUSH);
+        else brushSize = Math.clamp(brushSize + steps, 1, MAX_BRUSH);
         refreshButtons();
         return true;
     }
@@ -1227,6 +1347,8 @@ public class PaintScreen extends Screen {
         }
         switch (letter) {
             case 'b' -> setTool(Tool.BRUSH);
+            case 'o' -> setTool(Tool.SOFT);
+            case 'p' -> setTool(Tool.SPRAY);
             case 'e' -> setTool(Tool.ERASER);
             case 'f' -> setTool(Tool.FILL);
             case 'i' -> setTool(Tool.PICKER);
@@ -1447,7 +1569,9 @@ public class PaintScreen extends Screen {
         }
 
         // preview column
-        if (shape != null) {
+        if (!showsColumn()) {
+            // the effects are there
+        } else if (shape != null) {
             if (showsPreview()) batch.fill(prevX, prevY, prevX + prevSize, prevY + prevSize, 0x40000000);
             if (showsOriginal()) batch.fill(prevX, originalY, prevX + prevSize, originalY + prevSize, 0x40000000);
             if (showsPreview()) drawShape(batch, shape, pixels, new View(prevX, prevY, prevSize, sYaw + 180, sPitch, shapeBounds(shape)), false, mouseX, mouseY);
@@ -1457,7 +1581,7 @@ public class PaintScreen extends Screen {
             for (int i = 0; i < help.length && ty + i * 9 + 9 <= statusY; i++)
                 ctx.text(font, help[i], prevX, ty + i * 9, i < 2 ? 0xFFFFFF55 : 0xFF777777, false);
         } else if (faces > 1) {
-            ctx.text(font, "3D preview", prevX, canvasY, 0xFFAAAAAA, false);
+            ctx.text(font, "3D preview", prevX, prevY - 12, 0xFFAAAAAA, false);
             batch.fill(prevX, prevY, prevX + prevSize, prevY + prevSize, 0x40000000);
             if (showsOriginal()) batch.fill(prevX, originalY, prevX + prevSize, originalY + prevSize, 0x40000000);
             if (block.model == null) drawCube(batch, mouseX, mouseY);
@@ -1482,12 +1606,12 @@ public class PaintScreen extends Screen {
             if (hf >= 0) ctx.setTooltipForNextFrame(font, Component.literal(PaintKeys.FACE_NAMES[hf] + " face"), mouseX, mouseY);
         } else {
             // tiled preview (3x3) so you can see how it repeats
-            ctx.text(font, "Preview", prevX, canvasY, 0xFFAAAAAA, false);
+            ctx.text(font, "Preview", prevX, prevY - 12, 0xFFAAAAAA, false);
             drawTiles(batch, pixels, prevY);
             if (showsOriginal()) drawTiles(batch, original, originalY);
         }
 
-        if (liquid) {
+        if (liquid && showsColumn()) {
             String[] help = {"Drag the bar under", "the colours to set", "how see-through", "it is"};
             for (int i = 0; i < help.length && textY + i * 10 + 9 <= statusY; i++) ctx.text(font, help[i], prevX, textY + i * 10, 0xFF777777, false);
         }

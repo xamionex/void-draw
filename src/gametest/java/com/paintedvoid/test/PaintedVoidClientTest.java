@@ -189,7 +189,7 @@ public class PaintedVoidClientTest implements FabricClientGameTest {
                 ctx.waitForScreen(PaintScreen.class);
                 String k = ctx.computeOnClient(c -> ((PaintScreen) c.gui.screen()).testKey().toString());
                 System.out.println("[pv-test] painter opened for " + k);
-                if (k.equals("minecraft:armor/iron")) {
+                if (k.equals("minecraft:armor_piece/helmet/iron")) {
                     ctx.waitForScreen(PaintScreen.class);
                     int changed = ctx.computeOnClient(c -> {
                         PaintScreen s = (PaintScreen) c.gui.screen();

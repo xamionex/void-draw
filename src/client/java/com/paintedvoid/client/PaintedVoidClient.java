@@ -86,6 +86,7 @@ public class PaintedVoidClient implements ClientModInitializer {
         registerLiquid(Fluids.LAVA, Blocks.LAVA);
 
         ClientPlayNetworking.registerGlobalReceiver(Payloads.Halves.ID, (p, ctx) -> {});
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.ArmorPieces.ID, (p, ctx) -> {});
         ClientPlayNetworking.registerGlobalReceiver(Payloads.SyncPaint.ID,
                 (p, ctx) -> ClientPaints.accept(p.key(), p.width(), p.pixels(), p.painter()));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.Options.ID, (p, ctx) -> ClientOptions.accept(p));

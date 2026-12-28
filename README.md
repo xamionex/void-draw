@@ -6,11 +6,22 @@ This is a port of [xuemetic/void-draw](https://github.com/xuemetic/void-draw), w
 
 ![Painting the Dirt block, with earlier faces on the left](screenshots/painting-dirt.png)
 
-Every block looks like the sky, and every item, liquid and piece of armour starts out invisible. Mobs and boats look like the sky too. The first time anyone breaks a block, picks up an item, touches a liquid, puts on armour, or meets a mob or boat that nobody has painted yet, a paint editor opens. Whatever you paint becomes how **every** one of those looks, for everyone, **forever**. While you paint, the others see **\<Drawing>** above your name. Mobs, boats, armour, shields, beds and small blocks like torches and lanterns are painted in 3D, straight onto their real shape, and flowers and crops on a single canvas. Doors and tall plants like sunflowers have separate paintings for their top and bottom. Later, press **K** (changeable in Controls) to re-paint the mob or boat you are looking at, the item in your hand, or the block you are looking at when your hand is empty.
+Every block looks like the sky, and every item, liquid and piece of armour starts out invisible. Mobs and boats look like the sky too. The first time anyone breaks a block, picks up an item, touches a liquid, puts on armour, or meets a mob or boat that nobody has painted yet, a paint editor opens. Whatever you paint becomes how **every** one of those looks, for everyone, **forever**. While you paint, the others see **\<Drawing>** above your name. Mobs, boats, armour, shields, beds and small blocks like torches and lanterns are painted in 3D, straight onto their real shape, and flowers and crops on a single canvas. Doors and tall plants like sunflowers have separate paintings for their top and bottom, and so do the helmet, chestplate, leggings and boots of worn armour. If a plant has several parts, like the flower and the stem of a sunflower, you can choose one above the canvas, just like with mobs. Later, press **K** (changeable in Controls) to re-paint the mob or boat you are looking at, the item in your hand, or the block you are looking at when your hand is empty.
 
 ![A house, trees, a pond and animals that were all painted](screenshots/painted-world.png)
 
-Scroll to change the size of the brush. With the Select tool, drag a box over some pixels, press **Ctrl+C**, then **Ctrl+V** and click where they should go. What you copied stays there for the next things you paint. Without a selection, Ctrl+C copies the whole face.
+**Later** closes the painter for now. **Let someone else do this** leaves it to the others: you can't paint that block, item or mob for 2 minutes.
+
+Scroll to change the size of the brush. Below the tools are the settings of the one you're using:
+
+- **Vary** gives every pixel a slightly different color, for the brushes, the spray and the fill tool.
+- **Soft** is a round brush with smooth edges that blend into what's already there. With a low **Cover**, black and white add shading.
+- **Spray** hits random pixels for as long as you hold the button. **Amount** sets how many.
+- **Fill** also goes over similar colors if you raise its **Spread**.
+
+**New Effect** on the right puts effects on what you're editing, or only on what's selected: Hue Shift, Invert, Tint, Noise, Blur, Bevel, Move and 10 more. They work one after the other and you can still change their settings, until you paint again or go on to another side. Undo takes them back. In small windows, the **Effects** button switches between them and the preview.
+
+With the Select tool, drag a box over some pixels, press **Ctrl+C**, then **Ctrl+V** and click where they should go. What you copied stays there for the next things you paint. Without a selection, Ctrl+C copies the whole face.
 
 The history on the left has the faces of everything that was painted in this world, newest first. Search for one by its name. Click it, then **Copy**, and put it on what you are painting with **Ctrl+V**. **Delete** only takes it off your list, the painting stays in the world. In small windows, the History button switches between the list and the tools.
 
@@ -47,7 +58,7 @@ The host can bring over the paintings of another world: open the options, click 
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-draw-2.3.0+26.4.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-draw-2.4.0+26.4.1.jar`** from the [latest release](../../releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
 3. Start Minecraft with the **Fabric 26.4.1** profile.
 

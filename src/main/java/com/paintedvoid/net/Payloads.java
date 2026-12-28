@@ -78,6 +78,13 @@ public final class Payloads {
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 
+    /** Never sent either. It tells the other side that this version has a painting for every piece of armour, instead of one for the whole set. */
+    public record ArmorPieces() implements CustomPacketPayload {
+        public static final Type<ArmorPieces> ID = id("armor_pieces");
+        public static final StreamCodec<RegistryFriendlyByteBuf, ArmorPieces> CODEC = StreamCodec.unit(new ArmorPieces());
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
     /** Client -> server: open the painter for a mob. Automatic is when it's only because the player looked at it. */
     public record PaintMob(int entity, boolean automatic) implements CustomPacketPayload {
         public static final Type<PaintMob> ID = id("paint_mob");
@@ -137,6 +144,14 @@ public final class Payloads {
         public static final StreamCodec<RegistryFriendlyByteBuf, CancelPaint> CODEC = StreamCodec.ofMember(
                 (p, buf) -> { buf.writeIdentifier(p.key); buf.writeBoolean(p.impossible); },
                 buf -> new CancelPaint(buf.readIdentifier(), buf.readBoolean()));
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    /** Client -> server: I closed the painter so that someone else can paint this. */
+    public record PassPaint(Identifier key) implements CustomPacketPayload {
+        public static final Type<PassPaint> ID = id("pass_paint");
+        public static final StreamCodec<RegistryFriendlyByteBuf, PassPaint> CODEC = StreamCodec.ofMember(
+                (p, buf) -> buf.writeIdentifier(p.key), buf -> new PassPaint(buf.readIdentifier()));
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 

@@ -35,6 +35,8 @@ import java.util.*;
 public final class PaintServer {
     /** After closing the painter without finishing, inventory pickups won't re-open it for this long. */
     private static final long SNOOZE_MS = 60_000;
+    /** How long a player can't paint what they left to someone else. */
+    private static final long PASS_MS = 120_000;
 
     private final MinecraftServer server;
     private final Path dir;
@@ -48,6 +50,8 @@ public final class PaintServer {
     private final Set<UUID> busy = new HashSet<>();
     /** Things a player skipped (Esc / Later): picked-up items won't ask again until this time. */
     private final Map<UUID, Map<Identifier, Long>> snoozedUntil = new HashMap<>();
+    /** Things a player left to someone else, and until when. */
+    private final Map<UUID, Map<Identifier, Long>> passedUntil = new HashMap<>();
     /** Liquids a player skipped while standing in them: asks again once they've got out and back in. */
     private final Map<UUID, Set<Identifier>> skippedLiquids = new HashMap<>();
     private Set<Identifier> validKeys;
@@ -221,8 +225,15 @@ public final class PaintServer {
         return ServerPlayNetworking.canSend(player, Payloads.Halves.ID);
     }
 
+    /** Before 2.4.0 there was only one painting for a whole set of armour. */
+    private static boolean knowsArmorPieces(ServerPlayer player) {
+        return ServerPlayNetworking.canSend(player, Payloads.ArmorPieces.ID);
+    }
+
     private static void sendPainting(ServerPlayer player, Payloads.SyncPaint painting) {
-        if (hasMod(player) && (!PaintKeys.isTopKey(painting.key()) || knowsHalves(player))) ServerPlayNetworking.send(player, painting);
+        if (!hasMod(player) || PaintKeys.isTopKey(painting.key()) && !knowsHalves(player)) return;
+        if (PaintKeys.isArmorPiece(painting.key()) && !knowsArmorPieces(player)) return;
+        ServerPlayNetworking.send(player, painting);
     }
 
     /** A player opened or closed the painter. */
@@ -257,6 +268,7 @@ public final class PaintServer {
         models.remove(id);
         impossible.remove(id);
         snoozedUntil.remove(id);
+        passedUntil.remove(id);
         skippedLiquids.remove(id);
     }
 
@@ -273,12 +285,14 @@ public final class PaintServer {
         }
         boolean both = other != null && !isPainted(PaintKeys.isTopKey(key) ? other : key);
         request(player, key, fromPickup, false);
-        if (both) request(player, other, fromPickup, false);
+        // whoever left it to someone else was told so already
+        if (both && !hasPassed(player, key, false)) request(player, other, fromPickup, false);
     }
 
     private void request(ServerPlayer player, Identifier key, boolean fromPickup, boolean fromTouch) {
         if (key == null || isPainted(key) || !(PaintKeys.isMobKey(key) || isValid(key)) || !hasMod(player)) return;
         UUID id = player.getUUID();
+        if (hasPassed(player, key, !fromPickup)) return;
         if (fromTouch) {
             if (skippedLiquids.getOrDefault(id, Set.of()).contains(key)) return;
         } else if (fromPickup) {
@@ -309,6 +323,7 @@ public final class PaintServer {
             request(player, key, false);
             return;
         }
+        if (hasPassed(player, key, true)) return;
         UUID id = player.getUUID();
         UUID owner = reservedBy.get(key);
         if (owner != null && !owner.equals(id)) {
@@ -504,6 +519,35 @@ public final class PaintServer {
         }
     }
 
+    /** Lets someone else paint this. Unlike with onCancel, everything else that's queued for this player still opens. */
+    public void onPass(ServerPlayer player, Identifier key) {
+        UUID id = player.getUUID();
+        if (!key.equals(active.get(id))) return;
+        Map<Identifier, Long> passed = passedUntil.computeIfAbsent(id, k -> new HashMap<>());
+        long until = System.currentTimeMillis() + PASS_MS;
+        passed.put(key, until);
+        Identifier other = PaintKeys.otherHalf(key);
+        if (other != null) {
+            passed.put(other, until);
+            Deque<Identifier> q = queues.get(id);
+            if (q != null) q.remove(other);
+        }
+        reservedBy.remove(key);
+        openNext(player);
+    }
+
+    /** Did this player leave it to someone else a moment ago? */
+    private boolean hasPassed(ServerPlayer player, Identifier key, boolean tell) {
+        long left = passedUntil.getOrDefault(player.getUUID(), Map.of()).getOrDefault(key, 0L) - System.currentTimeMillis();
+        if (left <= 0) return false;
+        if (tell) {
+            long seconds = left / 1000 + 1;
+            player.sendOverlayMessage(Component.literal("You let someone else paint ").append(PaintKeys.displayName(key))
+                    .append(String.format(". You can again in %d:%02d.", seconds / 60, seconds % 60)).withStyle(ChatFormatting.GRAY));
+        }
+        return true;
+    }
+
     /** Called every second: anything new in your inventory that nobody has painted yet? */
     public void scanInventories() {
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
@@ -525,7 +569,8 @@ public final class PaintServer {
             if (p.isSpectator()) continue;
             for (EquipmentSlot slot : EquipmentSlot.VALUES) {
                 if (slot.getType() != EquipmentSlot.Type.HUMANOID_ARMOR) continue;
-                request(p, PaintKeys.armorOf(p.getItemBySlot(slot)), true);
+                Identifier key = PaintKeys.armorOf(p.getItemBySlot(slot));
+                request(p, key == null || knowsArmorPieces(p) ? key : PaintKeys.armorSet(key), true);
             }
         }
     }
@@ -555,13 +600,13 @@ public final class PaintServer {
         }
     }
 
-    /** Without mobs, because there's no list of all the ones that can be painted. */
-    public int count() { return paints.size() - mobWidths.size(); }
+    /** Without mobs, because there's no list of all the ones that can be painted, and without whole sets of armour, which are only left from older versions. */
+    public int count() { return (int) paints.keySet().stream().filter(key -> !PaintKeys.isMobKey(key) && !PaintKeys.isArmorSet(key)).count(); }
 
     public int mobCount() { return mobWidths.size(); }
 
     public int total() {
         if (validKeys == null) validKeys = PaintKeys.allKeys();
-        return validKeys.size();
+        return (int) validKeys.stream().filter(key -> !PaintKeys.isArmorSet(key)).count();
     }
 }

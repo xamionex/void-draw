@@ -88,6 +88,8 @@ public final class ShapeModel {
     /** Piece names for the tabs ("All" is added by the painter); a single piece means no tabs. */
     public final String[] pieces;
     public final List<Face> faces = new ArrayList<>();
+    /** Are the pieces parts of one block, instead of several of its states next to each other? */
+    private boolean blockParts;
 
     private ShapeModel(int texW, int texH, String... pieces) {
         this.texW = texW;
@@ -96,7 +98,7 @@ public final class ShapeModel {
     }
 
     public static ShapeModel of(Identifier key) {
-        if (PaintKeys.isArmorKey(key)) return armor();
+        if (PaintKeys.isArmorKey(key)) return armor(PaintKeys.armorPiece(key));
         if (PaintKeys.SHIELD.equals(key)) return shield();
         if (PaintKeys.isBedKey(key)) return bed();
         return null;
@@ -141,6 +143,16 @@ public final class ShapeModel {
         return m;
     }
 
+    /** A single state of a block that consists of several parts. */
+    static ShapeModel blockParts(List<String> names, List<List<Face>> parts) {
+        ShapeModel m = new ShapeModel(3 * PaintKeys.SIZE, 2 * PaintKeys.SIZE, names.toArray(String[]::new));
+        m.blockParts = true;
+        for (int i = 0; i < parts.size(); i++) for (Face f : parts.get(i)) m.faces.add(f.inPiece(i));
+        return m;
+    }
+
+    boolean hasBlockParts() { return blockParts; }
+
     /** A mob, see MobShape. */
     static ShapeModel mob(int texW, int texH, List<String> pieces, List<Face> faces) {
         ShapeModel m = new ShapeModel(texW, texH, pieces.toArray(String[]::new));
@@ -148,24 +160,39 @@ public final class ShapeModel {
         return m;
     }
 
-    public static final int HELMET = 0, CHEST = 1, LEGS = 2, BOOTS = 3;
-
     /**
      * Armour as worn: the top half of the texture is the outer layer (helmet, chestplate, boots),
      * the bottom half the leggings, same as the two vanilla armour sheets stacked.
+     * @param only a single piece, or null for the whole set
      */
-    private static ShapeModel armor() {
-        ShapeModel m = new ShapeModel(64, 64, "Helmet", "Chest", "Legs", "Boots");
+    private static ShapeModel armor(PaintKeys.ArmorPiece only) {
+        ShapeModel m = new ShapeModel(64, 64, switch (only) {
+            case null -> new String[]{"Helmet", "Chest", "Legs", "Boots"};
+            case HELMET -> new String[]{"Helmet"};
+            case CHESTPLATE -> new String[]{"Body", "Arms"};
+            case LEGGINGS -> new String[]{"Belt", "Legs"};
+            case BOOTS -> new String[]{"Boots"};
+        });
         float outer = 1f, inner = 0.5f;
-        m.box(HELMET, 0, 0, -4, -8, -4, 8, 8, 8, outer, 0, 0, 0, false);
-        m.box(CHEST, 16, 16, -4, 0, -2, 8, 12, 4, outer, 0, 0, 0, false);
-        m.box(CHEST, 40, 16, -3, -2, -2, 4, 12, 4, outer, -5, 2, 0, false);
-        m.box(CHEST, 40, 16, -1, -2, -2, 4, 12, 4, outer, 5, 2, 0, true);
-        m.box(LEGS, 16, 48, -4, 0, -2, 8, 12, 4, inner, 0, 0, 0, false);
-        m.box(LEGS, 0, 48, -2, 0, -2, 4, 12, 4, inner - 0.1f, -1.9f, 12, 0, false);
-        m.box(LEGS, 0, 48, -2, 0, -2, 4, 12, 4, inner - 0.1f, 1.9f, 12, 0, true);
-        m.box(BOOTS, 0, 16, -2, 0, -2, 4, 12, 4, outer - 0.1f, -1.9f, 12, 0, false);
-        m.box(BOOTS, 0, 16, -2, 0, -2, 4, 12, 4, outer - 0.1f, 1.9f, 12, 0, true);
+        boolean all = only == null;
+        if (all || only == PaintKeys.ArmorPiece.HELMET) m.box(0, 0, 0, -4, -8, -4, 8, 8, 8, outer, 0, 0, 0, false);
+        if (all || only == PaintKeys.ArmorPiece.CHESTPLATE) {
+            int body = all ? 1 : 0, arms = 1;
+            m.box(body, 16, 16, -4, 0, -2, 8, 12, 4, outer, 0, 0, 0, false);
+            m.box(arms, 40, 16, -3, -2, -2, 4, 12, 4, outer, -5, 2, 0, false);
+            m.box(arms, 40, 16, -1, -2, -2, 4, 12, 4, outer, 5, 2, 0, true);
+        }
+        if (all || only == PaintKeys.ArmorPiece.LEGGINGS) {
+            int belt = all ? 2 : 0, legs = all ? 2 : 1;
+            m.box(belt, 16, 48, -4, 0, -2, 8, 12, 4, inner, 0, 0, 0, false);
+            m.box(legs, 0, 48, -2, 0, -2, 4, 12, 4, inner - 0.1f, -1.9f, 12, 0, false);
+            m.box(legs, 0, 48, -2, 0, -2, 4, 12, 4, inner - 0.1f, 1.9f, 12, 0, true);
+        }
+        if (all || only == PaintKeys.ArmorPiece.BOOTS) {
+            int boots = all ? 3 : 0;
+            m.box(boots, 0, 16, -2, 0, -2, 4, 12, 4, outer - 0.1f, -1.9f, 12, 0, false);
+            m.box(boots, 0, 16, -2, 0, -2, 4, 12, 4, outer - 0.1f, 1.9f, 12, 0, true);
+        }
         return m;
     }
 

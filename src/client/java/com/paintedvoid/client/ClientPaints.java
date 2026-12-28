@@ -14,6 +14,7 @@ import net.minecraft.data.AtlasIds;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 
@@ -55,6 +56,12 @@ public final class ClientPaints {
     public static Identifier keyOf(Item item) {
         Identifier key = PaintKeys.of(item), top = key == null ? null : PaintKeys.topOf(key);
         return top != null && PAINTS.containsKey(top) ? top : key;
+    }
+
+    /** The painting of a worn piece of armour. In worlds from before 2.4.0 that can be the one of the whole set. */
+    public static Identifier armorKey(Identifier set, ItemStack stack) {
+        Identifier piece = PaintKeys.armorOf(stack);
+        return piece != null && PAINTS.containsKey(piece) && PaintKeys.armorSet(piece).equals(set) ? piece : set;
     }
 
     /** Servers with an older version only know one painting for both halves of doors and tall plants. */

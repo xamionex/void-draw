@@ -1,0 +1,219 @@
+package com.paintedvoid.client;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.ContainerObjectSelectionList;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+/** The effects on a painting with their settings, and buttons to add and delete them. Adding one shows all kinds in place of the list. */
+final class EffectsPanel {
+    static final int WIDTH = 148;
+    /** What the painter has to leave free on its right side. */
+    static final int SPACE = WIDTH + 12;
+    private static final int SLIDER = 17, TITLE = 13, BUTTON = 16, MAX = 16;
+
+    private final List<PaintEffect> effects = new ArrayList<>();
+    private final Consumer<List<PaintEffect>> change;
+    private int selected = -1;
+    private boolean picking;
+    private double scroll;
+    private Button newButton, deleteButton;
+    private Rows rows;
+
+    EffectsPanel(Consumer<List<PaintEffect>> change) {
+        this.change = change;
+    }
+
+    void hide() {
+        if (rows != null) scroll = rows.scrollAmount();
+        rows = null;
+    }
+
+    void show(int x, int y, int width, int bottom, Consumer<AbstractWidget> add) {
+        int half = (width - 2) / 2;
+        newButton = Button.builder(Component.empty(), b -> pick(!picking)).bounds(x, y, half, BUTTON).build();
+        deleteButton = Button.builder(Component.literal(width < WIDTH ? "Delete" : "Delete Effect"), b -> delete()).bounds(x + width - half, y, half, BUTTON).build();
+        rows = new Rows(x, y + BUTTON + 2, width, bottom - y - BUTTON - 2);
+        add.accept(newButton);
+        add.accept(deleteButton);
+        add.accept(rows);
+        fill();
+        rows.setScrollAmount(scroll);
+    }
+
+    /** What they did stays on the painting, but they can't be changed any more. */
+    void clear() {
+        effects.clear();
+        selected = -1;
+        fill();
+    }
+
+    boolean contains(double mx, double my) { return rows != null && rows.isMouseOver(mx, my); }
+
+    private void refresh() {
+        if (rows == null) return;
+        newButton.setMessage(Component.literal(picking ? "Cancel" : rows.getWidth() < WIDTH ? "New" : "New Effect"));
+        newButton.active = picking || effects.size() < MAX;
+        deleteButton.active = !picking && selected >= 0;
+    }
+
+    private void fill() {
+        if (rows == null) return;
+        List<Row> all = new ArrayList<>();
+        if (picking) for (PaintEffect.Kind kind : PaintEffect.Kind.values()) all.add(new Row(kind));
+        else for (int i = 0; i < effects.size(); i++) all.add(new Row(i));
+        rows.fill(all);
+        refresh();
+    }
+
+    private void pick(boolean value) {
+        picking = value;
+        fill();
+        rows.setScrollAmount(0);
+    }
+
+    private void add(PaintEffect.Kind kind) {
+        effects.add(PaintEffect.of(kind));
+        selected = effects.size() - 1;
+        pick(false);
+        rows.setScrollAmount(rows.maxScrollAmount());
+        change.accept(effects);
+    }
+
+    private void delete() {
+        effects.remove(selected);
+        // the next one, so that several can be deleted in a row
+        selected = Math.min(selected, effects.size() - 1);
+        fill();
+        rows.setScrollAmount(rows.scrollAmount());
+        change.accept(effects);
+    }
+
+    private void select(int index) {
+        selected = index;
+        refresh();
+    }
+
+    private final class Rows extends ContainerObjectSelectionList<Row> {
+        Rows(int x, int y, int width, int height) {
+            super(Minecraft.getInstance(), width, height, y, SLIDER);
+            setX(x);
+            centerListVertically = false;
+        }
+
+        void fill(List<Row> all) {
+            clearEntries();
+            for (Row row : all) addEntry(row, row.height());
+        }
+
+        @Override public int getRowLeft() { return getX(); }
+        @Override public int getRowWidth() { return getWidth() - 7; }
+        @Override protected int scrollBarX() { return getRight() - 6; }
+        @Override protected void extractListSeparators(GuiGraphicsExtractor ctx) {}
+        @Override protected void extractListBackground(GuiGraphicsExtractor ctx) { ctx.fill(getX(), getY(), getRight(), getBottom(), 0x60000000); }
+
+        @Override
+        public void extractWidgetRenderState(GuiGraphicsExtractor ctx) {
+            super.extractWidgetRenderState(ctx);
+            if (!children().isEmpty()) return;
+            Font font = Minecraft.getInstance().font;
+            int y = getY() + 5;
+            for (var line : font.split(Component.literal("Effects change what you see on the canvas, or only what's selected. They stay changeable until you paint again."), getWidth() - 10)) {
+                if (y + 9 > getBottom()) break;
+                ctx.text(font, line, getX() + 5, y, 0xFFAAAAAA, false);
+                y += 10;
+            }
+        }
+    }
+
+    /** Either an effect with its settings below, or a kind to choose. */
+    private final class Row extends ContainerObjectSelectionList.Entry<Row> {
+        private final int index;
+        private final List<AbstractWidget> widgets = new ArrayList<>();
+
+        Row(PaintEffect.Kind kind) {
+            index = -1;
+            widgets.add(Button.builder(Component.literal(kind.title), b -> add(kind)).size(rows.getRowWidth() - 2, 16)
+                    .tooltip(Tooltip.create(Component.literal(kind.description))).build());
+        }
+
+        Row(int index) {
+            this.index = index;
+            PaintEffect effect = effects.get(index);
+            for (int i = 0; i < effect.kind().settings.size(); i++) {
+                int setting = i;
+                widgets.add(new SettingSlider(rows.getRowWidth() - 8, effect.kind().settings.get(i), effect.values().get(i), value -> {
+                    effects.set(index, effects.get(index).with(setting, value));
+                    change.accept(effects);
+                }));
+            }
+        }
+
+        private boolean isKind() { return index < 0; }
+
+        int height() { return isKind() ? SLIDER : TITLE + widgets.size() * SLIDER + 4; }
+
+        @Override
+        public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+            if (!isKind()) select(index);
+            return super.mouseClicked(event, doubleClick) || !isKind();
+        }
+
+        @Override
+        public void extractContent(GuiGraphicsExtractor ctx, boolean hovered) {
+            int x = getX() + 1, y = getY();
+            if (!isKind()) {
+                int color = index == selected ? 0xFFFFFF55 : hovered ? 0xFFAAAAAA : 0xFF555555;
+                ctx.fill(getX(), y, getX() + getWidth(), y + getHeight() - 1, color);
+                ctx.fill(getX() + 1, y + 1, getX() + getWidth() - 1, y + getHeight() - 2, 0xFF20242E);
+                ctx.text(Minecraft.getInstance().font, Component.literal(index + 1 + ". " + effects.get(index).kind().title), getX() + 4, y + 3, index == selected ? 0xFFFFFF55 : 0xFFFFFFFF);
+                x = getX() + 4;
+                y += TITLE;
+            }
+            for (AbstractWidget w : widgets) {
+                w.setPosition(x, y);
+                w.extractRenderState(ctx);
+                y += SLIDER;
+            }
+        }
+
+        @Override public List<AbstractWidget> children() { return widgets; }
+        @Override public List<AbstractWidget> narratables() { return widgets; }
+    }
+
+    private static final class SettingSlider extends AbstractSliderButton {
+        private final PaintEffect.Setting setting;
+        private final Consumer<Integer> change;
+        private int current;
+
+        SettingSlider(int width, PaintEffect.Setting setting, int current, Consumer<Integer> change) {
+            super(0, 0, width, 16, Component.empty(), (current - setting.min()) / (double) (setting.max() - setting.min()));
+            this.setting = setting;
+            this.current = current;
+            this.change = change;
+            updateMessage();
+        }
+
+        private int number() { return setting.min() + (int) Math.round(value * (setting.max() - setting.min())); }
+
+        @Override
+        protected void updateMessage() { setMessage(Component.literal(setting.label(number()))); }
+
+        @Override
+        protected void applyValue() {
+            if (number() == current) return;
+            current = number();
+            change.accept(current);
+        }
+    }
+}
