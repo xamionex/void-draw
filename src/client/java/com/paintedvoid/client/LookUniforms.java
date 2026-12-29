@@ -9,6 +9,8 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.paintedvoid.PaintedVoid;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.ExternalTextureProvider;
@@ -29,9 +31,10 @@ import java.io.IOException;
 public final class LookUniforms {
     private LookUniforms() {}
 
-    private static final String UNIFORM = "VoidDrawLook", SAMPLER = "VoidDrawSheet";
+    private static final String UNIFORM = "VoidDrawLook";
+    static final String SAMPLER = "VoidDrawSheet";
     public static final BindGroupLayout LAYOUT = BindGroupLayout.builder().withUniform(UNIFORM, UniformType.UNIFORM_BUFFER).withUniform(SAMPLER, UniformType.COMBINED_IMAGE_SAMPLER).build();
-    private static final int SIZE = new Std140SizeCalculator().putMat4f().putVec4().putVec4().putVec4().putVec4().putIVec4().get();
+    private static final int SIZE = new Std140SizeCalculator().putMat4f().putVec4().putVec4().putVec4().putVec4().putIVec4().putMat4f().get();
 
     private static final Identifier SHEET = Identifier.fromNamespaceAndPath(PaintedVoid.MOD_ID, "looks");
     private static final int SHEET_WIDTH = 384, SHEET_HEIGHT = 256;
@@ -77,6 +80,7 @@ public final class LookUniforms {
                     .putVec4((float) Mth.positiveModulo(camera.x, 2), (float) Mth.positiveModulo(camera.y, 2), (float) Mth.positiveModulo(camera.z, 2), Util.getMillis() % BORDER_MILLIS / (float) BORDER_MILLIS)
                     .putVec4(width, height, time, 0)
                     .putIVec4(block.ordinal(), entity.ordinal(), item.ordinal(), 0)
+                    .putMat4f(new Matrix4f(level.cameraRenderState.projectionMatrix).mul(level.cameraRenderState.viewRotationMatrix).invert())
                     .get();
             RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(), data);
         }
@@ -85,8 +89,15 @@ public final class LookUniforms {
     public static void bind(RenderPass pass) {
         if (looks == null) return;
         pass.setUniform(UNIFORM, skyOnly ? onlySky : looks);
-        pass.setUniform(SAMPLER, Minecraft.getInstance().getTextureManager().getTexture(SHEET).textureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+        pass.setUniform(SAMPLER, sheetView(), sheetSampler());
     }
+
+    static GpuTextureView sheetView() { return Minecraft.getInstance().getTextureManager().getTexture(SHEET).textureView(); }
+
+    static GpuSampler sheetSampler() { return RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST); }
+
+    /** See withOnlySky. */
+    static boolean isOnlySky() { return skyOnly; }
 
     /** Everything that's drawn in here looks like the sky, whatever the player chose. */
     public static void withOnlySky(RenderPass pass, Runnable drawing) {

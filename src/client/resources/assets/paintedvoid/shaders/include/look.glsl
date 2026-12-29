@@ -10,6 +10,8 @@ layout(std140) uniform VoidDrawLook {
     vec4 ScreenAndTime;
     // For blocks, mobs and items.
     ivec4 Looks;
+    // From the screen to the world around the camera, only for models.
+    mat4 ClipToWorld;
 };
 
 // All pictures in one, see LookUniforms.

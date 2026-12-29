@@ -15,12 +15,22 @@ import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 /** Draws models and items with the look of unpainted ones. Their normal texture only says which parts are see-through. */
 public final class LookTypes {
     private LookTypes() {}
+
+    /** @param atlas is the texture an atlas of many items? */
+    record Use(Look.Kind kind, boolean atlas) {}
+
+    private static final Map<RenderPipeline, Use> USES = new IdentityHashMap<>();
+
+    /** @return null if this isn't one of these pipelines */
+    static Use use(RenderPipeline pipeline) { return USES.get(pipeline); }
 
     /** In the world, it goes over the sky that's on the screen already. */
     private static final Function<Identifier, RenderType> MOB = overSky("mob", Look.Kind.ENTITY), BLOCK_MODEL = overSky("block_model", Look.Kind.BLOCK);
@@ -63,13 +73,18 @@ public final class LookTypes {
     static RenderType itemGlintSpecial(Identifier atlas) { return ITEM_GLINT_SPECIAL.apply(atlas); }
 
     private static Function<Identifier, RenderType> overSky(String name, Look.Kind kind) {
-        return type(name, builder(name, kind, DefaultVertexFormat.ENTITY).withColorTargetState(SkyBlocks.OVER_SKY).build(), RenderSetup.RenderSetupBuilder::withForcedSolidModelPhase);
+        return type(name, remember(builder(name, kind, DefaultVertexFormat.ENTITY).withColorTargetState(SkyBlocks.OVER_SKY).build(), kind, false), RenderSetup.RenderSetupBuilder::withForcedSolidModelPhase);
     }
 
     private static RenderPipeline opaque(String name, Look.Kind kind, VertexFormat format, boolean atlas) {
         RenderPipeline.Builder b = builder(name, kind, format).withColorTargetState(ColorTargetState.DEFAULT).withShaderDefine("OPAQUE");
         if (atlas) b.withShaderDefine("ATLAS");
-        return b.build();
+        return remember(b.build(), kind, atlas);
+    }
+
+    private static RenderPipeline remember(RenderPipeline pipeline, Look.Kind kind, boolean atlas) {
+        USES.put(pipeline, new Use(kind, atlas));
+        return pipeline;
     }
 
     private static RenderPipeline.Builder builder(String name, Look.Kind kind, VertexFormat format) {

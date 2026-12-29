@@ -1,5 +1,6 @@
 package com.paintedvoid.client;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.paintedvoid.PaintedVoid;
@@ -26,6 +27,9 @@ public final class SkyBlocks {
     private SkyBlocks() {}
 
     public static final ColorTargetState OVER_SKY = new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), ColorTargetState.WRITE_COLOR);
+    /** Is this the layer that all clear blocks are in, and nothing else? */
+    public static boolean isClearLayer(RenderPipeline pipeline) { return !pipeline.getColorTargetStates().isEmpty() && pipeline.getColorTargetStates().getFirst() == OVER_SKY; }
+
     /** Same as in the cutout layer. */
     public static final float ALPHA_CUTOUT = 0.5f;
     public static final Identifier SHADER = Identifier.fromNamespaceAndPath(PaintedVoid.MOD_ID, "core/look_terrain");

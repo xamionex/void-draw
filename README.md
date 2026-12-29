@@ -86,6 +86,6 @@ The host can bring over the paintings of another world: open the options, click 
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
 3. Start Minecraft with the **Fabric 26.4.1** profile. The setup opens on the title screen once. The program argument `--skip-onboarding` turns it off.
 
-It works with [Sodium](https://modrinth.com/mod/sodium) 0.9 too.
+It works with [Sodium](https://modrinth.com/mod/sodium) 0.9 too. With [Iris](https://modrinth.com/mod/iris) 1.12, unpainted things keep their looks in shader packs and get the light and shadows of the pack. Invisible things then have the color of the sky, but clouds don't show through them.
 
 To play together, everyone needs the mod installed. Worlds from the 1.21.5 version keep their paintings.

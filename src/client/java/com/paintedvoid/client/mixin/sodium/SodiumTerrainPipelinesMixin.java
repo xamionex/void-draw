@@ -34,9 +34,7 @@ public class SodiumTerrainPipelinesMixin {
     @WrapOperation(method = "createShader", at = @At(value = "INVOKE",
             target = "Lcom/mojang/blaze3d/pipeline/RenderPipeline$Builder;withFragmentShader(Lnet/minecraft/resources/Identifier;)Lcom/mojang/blaze3d/pipeline/RenderPipeline$Builder;"))
     private static RenderPipeline.Builder paintedvoid$look(RenderPipeline.Builder builder, Identifier shader, Operation<RenderPipeline.Builder> original, @Share("layer") LocalRef<RenderPipeline> layer) {
-        // nothing else has this
-        boolean solid = layer.get().getColorTargetStates().getFirst() == SkyBlocks.OVER_SKY;
-        return solid ? original.call(builder, SkyBlocks.SODIUM_SHADER).withBindGroupLayout(LookUniforms.LAYOUT) : original.call(builder, shader);
+        return SkyBlocks.isClearLayer(layer.get()) ? original.call(builder, SkyBlocks.SODIUM_SHADER).withBindGroupLayout(LookUniforms.LAYOUT) : original.call(builder, shader);
     }
 
     /** Both of the layers that ask for this cut out clear pixels in the same way. */

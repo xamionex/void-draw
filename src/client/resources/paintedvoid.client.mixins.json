@@ -38,6 +38,11 @@
     "bbe.BBEBlockRendererMixin",
     "bbe.BBEEmitterMixin",
     "bbe.BlockEntityMixin",
+    "iris.ExtendedShaderMixin",
+    "iris.IrisPipelinesMixin",
+    "iris.PackSamplersMixin",
+    "iris.ProgramSamplersMixin",
+    "iris.WorldRenderTargetsMixin",
     "sodium.ChunkBuilderMeshingTaskMixin",
     "sodium.RenderSectionManagerMixin",
     "sodium.SodiumTerrainPipelinesMixin"
