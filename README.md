@@ -6,9 +6,13 @@ This is a port of [xuemetic/void-draw](https://github.com/xuemetic/void-draw), w
 
 ![Painting the Dirt block, with earlier faces on the left](screenshots/painting-dirt.png)
 
-Every block looks like the sky, and every item, liquid and piece of armour starts out invisible. Mobs and boats look like the sky too. The first time anyone breaks a block, picks up an item, touches a liquid, puts on armour, or meets a mob or boat that nobody has painted yet, a paint editor opens. Whatever you paint becomes how **every** one of those looks, for everyone, **forever**. While you paint, the others see **\<Drawing>** above your name. Mobs, boats, armour, shields, beds and small blocks like torches and lanterns are painted in 3D, straight onto their real shape, and flowers and crops on a single canvas. Doors and tall plants like sunflowers have separate paintings for their top and bottom, and so do the helmet, chestplate, leggings and boots of worn armour. If a plant has several parts, like the flower and the stem of a sunflower, you can choose one above the canvas, just like with mobs. Later, press **K** (changeable in Controls) to re-paint the mob or boat you are looking at, the item in your hand, or the block you are looking at when your hand is empty.
+Every block looks like the sky, and every item, liquid and piece of armour starts out invisible. Mobs and boats look like the sky too. The first time anyone breaks a block, picks up an item, touches a liquid, puts on armour, or meets a mob or boat that nobody has painted yet, a paint editor opens. Whatever you paint becomes how **every** one of those looks, for everyone. While you paint, the others see **\<Drawing>** above your name. Mobs, boats, armour, shields, beds and small blocks like torches and lanterns are painted in 3D, straight onto their real shape, and flowers and crops on a single canvas. Other blocks are painted in 3D too, and **3D view** below the tools switches to a flat canvas for one face at a time. Doors and tall plants like sunflowers have separate paintings for their top and bottom, and so do the helmet, chestplate, leggings and boots of worn armour. If a plant has several parts, like the flower and the stem of a sunflower, you can choose one above the canvas, just like with mobs. Later, press **K** (changeable in Controls) to re-paint the mob or boat you are looking at, the item in your hand, or the block you are looking at when your hand is empty.
 
 ![A house, trees, a pond and animals that were all painted](screenshots/painted-world.png)
+
+Above the canvas you choose the faces that are painted together. Click one to select only that one, or **Shift**-click several, there or on the block itself. In 3D you can also paint on any other face, which only changes that one.
+
+![Painting the sides of a log in 3D](screenshots/painter.png)
 
 **Later** closes the painter for now. **Let someone else do this** leaves it to the others: you can't paint that block, item or mob for 2 minutes.
 
@@ -21,9 +25,13 @@ Scroll to change the size of the brush. Below the tools are the settings of the 
 
 **New Effect** on the right puts effects on what you're editing, or only on what's selected: Hue Shift, Invert, Tint, Noise, Blur, Bevel, Move and 10 more. They work one after the other and you can still change their settings, until you paint again or go on to another side. Undo takes them back. In small windows, the **Effects** button switches between them and the preview.
 
+![A chest with an effect](screenshots/effects.png)
+
 With the Select tool, drag a box over some pixels, press **Ctrl+C**, then **Ctrl+V** and drag them to where they should go. What you copied stays there for the next things you paint. Without a selection, Ctrl+C copies the whole face.
 
 This uses the clipboard of your computer, so you can also copy a picture in any other program, or a picture file, and paste it here. Pictures from outside that are too big are pixelized until they fit. Drag the picture to move it and the dots around it to resize it. The corners keep its proportions unless you hold **Shift**. You can also scroll, with **Shift** for only the width and **Ctrl** for only the height. **Enter** or a click next to it pastes it, and **Esc** takes it away again. What you copy here can be pasted in other programs too.
+
+![A pasted picture with dots to resize it](screenshots/pasting.png)
 
 The history on the left has the faces of everything that was painted in this world, newest first. Search for one by its name. Click it, then **Copy**, and put it on what you are painting with **Ctrl+V**. **Delete** only takes it off your list, the painting stays in the world. In small windows, the History button switches between the list and the tools.
 
@@ -39,6 +47,8 @@ These are only for you:
 
 - **Show Original** (on): shows the normal look of what you paint below the preview.
 - **Show Other Side** (off): also shows mobs, armour and other 3D shapes from the other side.
+- **Paint Blocks in 3D** (on): blocks are painted on their 3D shape instead of a flat canvas. The painter has a button for it too.
+- **Deselect Top/Front When It's Different** (on): if the top, bottom or front of a block looks different from its sides, the painter starts with only the sides selected. You can paint the others separately then.
 
 The others are different in each world. Only the host and operators can change them, here or with `/paintedvoid option`:
 
@@ -60,7 +70,7 @@ The host can bring over the paintings of another world: open the options, click 
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-draw-2.6.0+26.4.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-draw-2.7.0+26.4.1.jar`** from the [latest release](../../releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
 3. Start Minecraft with the **Fabric 26.4.1** profile.
 

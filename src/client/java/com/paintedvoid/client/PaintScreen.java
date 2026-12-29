@@ -32,7 +32,7 @@ import java.util.function.Supplier;
 
 /**
  * The pixel editor that opens when you break something nobody has painted yet.
- * Blocks have six faces, each painted separately (or all at once), with a 3D preview you can spin.
+ * Blocks have six faces, each painted separately (or all at once), on their 3D shape or on a flat canvas with a 3D preview you can spin.
  */
 public class PaintScreen extends Screen {
     private static final int N = PaintKeys.SIZE;
@@ -48,7 +48,7 @@ public class PaintScreen extends Screen {
     private static final String[] TINY = {"B", "T", "N", "S", "W", "E"};
     /** Same shading Minecraft uses on each side of a block. */
     private static final float[] SHADE = {0.5f, 1f, 0.8f, 0.8f, 0.6f, 0.6f};
-    private static final float[][] NORMALS = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
+    static final float[][] NORMALS = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
     private static final List<Integer> RECENT = new ArrayList<>();
 
     private enum Tool {
@@ -91,8 +91,8 @@ public class PaintScreen extends Screen {
 
     private final Identifier key;
     private final int faces;
-    /** Armour / shields: painted straight onto their 3D shape instead of a flat canvas. */
-    private final ShapeModel shape;
+    /** What's painted straight onto its 3D shape instead of a flat canvas. Blocks with several faces can switch between both. */
+    private ShapeModel shape;
     /** How to paint this block, or null for anything else. */
     private final BlockShape block;
     /** One canvas that goes on every side, like for flowers. */
@@ -157,7 +157,7 @@ public class PaintScreen extends Screen {
 
     private final List<Button> toolButtons = new ArrayList<>();
     private final Button[] tabs = new Button[6];
-    private Button mirrorBtn, traceBtn, originalBtn, otherSideBtn, sizeBtn, doneBtn, allBtn, fillBtn;
+    private Button viewBtn, mirrorBtn, traceBtn, originalBtn, otherSideBtn, sizeBtn, doneBtn, allBtn, fillBtn;
     private Slider spreadSlider, varySlider, coverSlider, amountSlider;
     private EditBox hexField;
     private boolean updatingHex;
@@ -188,6 +188,14 @@ public class PaintScreen extends Screen {
         } else this.reference = shape != null ? OriginalTexture.ofShape(key) : OriginalTexture.of(key, faces);
         this.original = reference != null && shape == null && block != null && block.model != null ? PaintKeys.toImage(key, reference) : reference;
         this.match = createMatch();
+        if (tabbed && PersonalOptions.separateFaces()) separateFaces();
+        if (faces > 1) {
+            // the front is north
+            sYaw = tabbed && !linked[2] ? 145 : -35;
+            sPitch = 28;
+            // flowers are easier to paint on their canvas
+            if (tabbed && PersonalOptions.view3d()) shape = ShapeModel.sixFaces(block.model);
+        }
         setColorFromHsv();
     }
 
@@ -197,6 +205,67 @@ public class PaintScreen extends Screen {
         if (set == null || set.length != pixels.length) return;
         boolean[] used = shape.used(-1);
         for (int i = 0; i < used.length; i++) if (used[i]) pixels[i] = set[i];
+    }
+
+    /** Is this a block that could also be painted on a flat canvas? Its pixels and faces are the same in both. */
+    private boolean in3d() { return shape != null && faces > 1; }
+
+    private void setView3d(boolean on) {
+        endStroke();
+        settle();
+        selection = null;
+        shape = on ? ShapeModel.sixFaces(block.model) : null;
+        if (tabbed) PersonalOptions.setView3d(on);
+        rebuildWidgets();
+    }
+
+    /** In 3D, what's done on one of the chosen faces goes on all of them, and on any other face it's only for that one. */
+    private void workOn(int y) {
+        if (in3d() && linked[y / N]) face = y / N;
+    }
+
+    /** Turns the block if this face can't be seen. */
+    private void turnTo(int f) {
+        if (!in3d()) return;
+        View view = mainView();
+        for (ShapeModel.Face side : shape.faces) if (side.vMin() / N == f && facing(view, side)) return;
+        if (f < 2) sPitch = f == 0 ? -28 : 28;
+        else {
+            sYaw = new int[]{180, 0, 90, -90}[f - 2] - 35;
+            sPitch = Math.clamp(sPitch, -45, 45);
+        }
+    }
+
+    /** Starts with only the sides if the top or the front looks different from them, normally or in the painting so far. */
+    private void separateFaces() {
+        for (int[] look : new int[][]{reference, pixels}) {
+            if (look == null) continue;
+            // the front is north, so it only counts as the look of the sides if nothing else does
+            int side = -1, most = 0;
+            for (int f : new int[]{3, 5, 4, 2}) {
+                if (!linked[f] || !isUsed(f)) continue;
+                int same = 0;
+                for (int other = 2; other < 6; other++) if (linked[other] && isUsed(other) && looksSame(look, f, other)) same++;
+                if (same <= most) continue;
+                most = same;
+                side = f;
+            }
+            if (side < 0) return;
+            // on chests, no side is exactly like another one, but they still belong together
+            boolean mixed = look == reference && most == 1 && side != 2;
+            for (int f = 0; f < 6; f++) if (isUsed(f) && !looksSame(look, side, f) && !(mixed && f > 2)) linked[f] = false;
+            if (!allFaces()) face = side;
+        }
+    }
+
+    /** Does any pixel of this face show? */
+    private boolean isUsed(int f) {
+        for (int i = 0; i < P; i++) if (block.uses(f, i % N, i / N)) return true;
+        return false;
+    }
+
+    private static boolean looksSame(int[] look, int a, int b) {
+        return Arrays.equals(look, a * P, (a + 1) * P, look, b * P, (b + 1) * P);
     }
 
     private Match createMatch() {
@@ -262,7 +331,7 @@ public class PaintScreen extends Screen {
 
         // In low windows the buttons start above the canvas, or "All faces" would be cut off
         Tool[] tools = Tool.values();
-        int rows = tools.length + (block ? 8 : 7) + (trace ? 1 : 0) + (roomy ? 0 : 1), gaps = block ? 12 : 6;
+        int rows = tools.length + (block ? 9 : faces > 1 ? 8 : 7) + (trace ? 1 : 0) + (roomy ? 0 : 1), gaps = faces > 1 ? 12 : 6;
         compact = (height - 32 - gaps) / rows - 2 < 14;
         int toolRows = compact ? (tools.length + 1) / 2 : tools.length;
         rows += toolRows - tools.length;
@@ -313,6 +382,9 @@ public class PaintScreen extends Screen {
         fillBtn = addRenderableWidget(Button.builder(Component.empty(), b -> fillFace())
                 .bounds(bx, by + 4 * (bh + 2), bw, bh).build());
 
+        viewBtn = null;
+        if (faces > 1) viewBtn = addRenderableWidget(Button.builder(Component.empty(), b -> setView3d(!in3d()))
+                .bounds(bx, by + (block ? 6 : 5) * (bh + 2) + 6, bw, bh).tooltip(Tooltip.create(Component.literal("Paint on the block itself or on a flat canvas [V]"))).build());
         if (block) {
             allBtn = addRenderableWidget(Button.builder(Component.empty(), b -> setAllFaces(!allFaces()))
                     .bounds(bx, by + 5 * (bh + 2) + 6, bw, bh).build());
@@ -322,6 +394,7 @@ public class PaintScreen extends Screen {
                 String label = tw >= 38 ? PaintKeys.FACE_NAMES[f] : tw >= 22 ? MID[f] : TINY[f];
                 tabs[i] = addRenderableWidget(Button.builder(Component.literal(label), b -> selectFace(f))
                         .bounds(canvasX + i * (tw + 2), tabY, tw, 16).build());
+                tabs[i].setTooltip(Tooltip.create(faceHelp(f)));
             }
         }
         history.hide();
@@ -487,11 +560,12 @@ public class PaintScreen extends Screen {
         traceBtn.setMessage(Component.literal("Trace: " + (trace ? "ON" : "off")));
         if (otherSideBtn != null) otherSideBtn.setMessage(Component.literal("Other side: " + (showsPreview() ? "on" : "off")));
         originalBtn.setMessage(Component.literal("Original: " + (showsOriginal() ? "on" : "off")));
-        fillBtn.setMessage(Component.literal(shape != null ? (piece < 0 ? "Fill all" : "Fill " + shape.pieces[piece])
+        fillBtn.setMessage(Component.literal(shape != null && !in3d() ? (piece < 0 ? "Fill all" : "Fill " + shape.pieces[piece])
                 : tabbed && !allFaces() ? (linkedCount() > 1 ? "Fill faces" : "Fill face") : "Fill all"));
         if (allBtn != null) {
             allBtn.setMessage(allFaces() ? Component.literal("All faces: ON").withStyle(ChatFormatting.GREEN) : Component.literal("All faces: off"));
         }
+        if (viewBtn != null) viewBtn.setMessage(Component.literal("3D view: " + (in3d() ? "ON" : "off")));
         doneBtn.setMessage(Component.literal("Done"));
     }
 
@@ -514,6 +588,7 @@ public class PaintScreen extends Screen {
         face = f;
         Arrays.fill(linked, false);
         linked[f] = true;
+        turnTo(f);
         refreshButtons();
     }
 
@@ -528,6 +603,7 @@ public class PaintScreen extends Screen {
             pushUndo();
             linked[f] = true;
             syncAll();
+            turnTo(f);
         }
         refreshButtons();
     }
@@ -549,6 +625,16 @@ public class PaintScreen extends Screen {
     private void syncAll() {
         if (faces == 1) return;
         for (int f = 0; f < faces; f++) if (f != face && linked[f]) System.arraycopy(pixels, face * P, pixels, f * P, P);
+    }
+
+    private static Component faceHelp(int f) {
+        return Component.literal(PaintKeys.FACE_NAMES[f] + " face\n").append(Component.literal("Click = only this one\nShift-click = add it or take it out").withStyle(ChatFormatting.GRAY));
+    }
+
+    /** Shorter, because it covers a part of the preview. */
+    private Component previewHelp(int f) {
+        Component name = Component.literal(PaintKeys.FACE_NAMES[f] + " face");
+        return minecraft.hasShiftDown() ? name : name.copy().append(Component.literal("\nShift = several").withStyle(ChatFormatting.GRAY));
     }
 
     /** "Top + North" etc. */
@@ -666,15 +752,15 @@ public class PaintScreen extends Screen {
     private List<Match.Area> editedAreas() {
         int top = shape == null ? face * N : 0;
         if (selection != null) return List.of(new Match.Area(selection.x1, selection.y1 + top, selection.x2, selection.y2 + top));
-        if (shape == null) return List.of(canvasArea());
+        if (shape == null || in3d()) return List.of(canvasArea());
         return shape.faces.stream().filter(this::shows).map(f -> new Match.Area(f.uMin(), f.vMin(), f.uMax(), f.vMax())).distinct().toList();
     }
 
     private void fillFace() {
         pushUndo();
         Stroke all = new Stroke(pixels, imageWidth(), brushColor(), Tool.FILL.variation, mirror && shape == null);
-        all.on(shape != null ? new Match.Area(0, 0, shape.texW, shape.texH) : canvasArea());
-        all.everything(shape != null ? shape.used(piece) : null);
+        all.on(shape != null && !in3d() ? new Match.Area(0, 0, shape.texW, shape.texH) : canvasArea());
+        all.everything(shape != null && !in3d() ? shape.used(piece) : null);
         syncAll();
     }
 
@@ -724,6 +810,7 @@ public class PaintScreen extends Screen {
             return;
         }
         if (tool == Tool.PICKER || tool == Tool.SELECT) return;
+        workOn(y);
         if (start) {
             pushUndo();
             if (tool != Tool.ERASER) remember(color);
@@ -762,6 +849,7 @@ public class PaintScreen extends Screen {
 
     private void startSelection(int[] at) {
         settle();
+        workOn(at[1]);
         selectX = at[0];
         selectY = at[1];
         selection = new Selection(at[0], at[1], at[0] + 1, at[1] + 1, shape == null ? null : shape.faces.get(at[2]));
@@ -785,6 +873,13 @@ public class PaintScreen extends Screen {
     private void copy() {
         Selection s = selection;
         if (s == null && shape == null) s = new Selection(0, 0, N, N, null);
+        if (s == null) {
+            int[] at = pixelAt(lastMouseX, lastMouseY);
+            if (in3d()) {
+                int f = at == null ? face : at[1] / N;
+                s = new Selection(0, f * N, N, (f + 1) * N, null);
+            }
+        }
         if (s == null) {
             int[] at = pixelAt(lastMouseX, lastMouseY);
             if (at == null) return;
@@ -818,6 +913,7 @@ public class PaintScreen extends Screen {
             side = bestSide();
             if (side == null) return;
         }
+        if (side != null) workOn(side.vMin());
         Match.Area area = area(side);
         if (middle == null) middle = new double[]{(area.x1() + area.x2()) / 2.0, (area.y1() + area.y2()) / 2.0};
         floating = new FloatingPicture(clipboard, pixels, side, area, middle[0], middle[1], clipboard != copied);
@@ -933,6 +1029,7 @@ public class PaintScreen extends Screen {
         if (p == null) return;
         if (side != floating.side()) {
             // over to another side of the shape
+            workOn(side.vMin());
             floating.moveTo(side, area(side), p[0], p[1]);
             floating.grab(null, p[0], p[1]);
         } else floating.drag(p[0], p[1], minecraft.hasShiftDown());
@@ -942,7 +1039,7 @@ public class PaintScreen extends Screen {
     private void done() {
         if (!isGoodEnough()) return;
         submitted = true;
-        ClientPlayNetworking.send(new Payloads.SubmitPaint(key, shape != null ? shape.texW : 0, isSolid() ? PaintKeys.fromImage(key, pixels) : pixels.clone()));
+        ClientPlayNetworking.send(new Payloads.SubmitPaint(key, shape != null && !in3d() ? shape.texW : 0, isSolid() ? PaintKeys.fromImage(key, pixels) : pixels.clone()));
         onClose();
     }
 
@@ -964,7 +1061,7 @@ public class PaintScreen extends Screen {
     // ------------------------------------------------------------------ 3D preview maths
 
     /** A point on a face, u/v in 0..1 the same way Minecraft lays textures on a full cube. */
-    private static float[] facePoint(int f, float u, float v) {
+    static float[] facePoint(int f, float u, float v) {
         return switch (f) {
             case 0 -> new float[]{-.5f + u, -.5f, .5f - v};   // bottom
             case 1 -> new float[]{-.5f + u, .5f, -.5f + v};   // top
@@ -1081,6 +1178,13 @@ public class PaintScreen extends Screen {
         return new View(viewX, viewY, viewSize, sYaw, sPitch, shapeBounds(shape));
     }
 
+    private View otherSideView() {
+        return new View(prevX, prevY, prevSize, sYaw + 180, sPitch, shapeBounds(shape));
+    }
+
+    /** The normal look, laid out like what's painted right now. */
+    private int[] shownOriginal() { return in3d() ? reference : original; }
+
     /** The small preview of blocks that aren't a cube. */
     private View previewView(int top) {
         return new View(prevX, top, prevSize, yaw, pitch, shapeBounds(block.model));
@@ -1185,7 +1289,7 @@ public class PaintScreen extends Screen {
             float[] at = onSide(view, f, mx, my);
             if (at == null || at[2] <= bestDepth) continue;
             int u = Math.clamp((int) Math.floor(at[0]), f.uMin(), f.uMax() - 1), v = Math.clamp((int) Math.floor(at[1]), f.vMin(), f.vMax() - 1);
-            int p = original[v * shape.texW + u];
+            int p = shownOriginal()[v * shape.texW + u];
             if (p >>> 24 == 0) continue;
             bestDepth = at[2];
             best = p;
@@ -1198,12 +1302,13 @@ public class PaintScreen extends Screen {
 
     private void drawShape(QuadBatch batch, ShapeModel shape, int[] pixels, View view, boolean hover, int mouseX, int mouseY) {
         // nothing marks the edges and the clear pixels of the original
-        boolean marks = pixels != original;
+        boolean marks = pixels != original && pixels != reference;
         List<Piece> order = new ArrayList<>();
         int w = shape.texW;
         for (ShapeModel.Face f : shape.faces) {
             if (!shows(f)) continue;
             boolean front = facing(view, f);
+            int edge = tabbed && shape == this.shape && linked[f.vMin() / N] ? allFaces() ? 0xA055FF55 : 0xFF55DDFF : 0x50FFFFFF;
             int u0 = f.uMin(), v0 = f.vMin(), cols = f.uMax() - u0, rows = f.vMax() - v0;
             float[][] grid = new float[(cols + 1) * (rows + 1)][];
             for (int y = 0; y <= rows; y++)
@@ -1217,10 +1322,10 @@ public class PaintScreen extends Screen {
                     float depth = (a[2] + b[2] + c[2] + d[2]) / 4;
                     if (front && marks) {
                         // the edges of the side, just in front of its pixels
-                        if (y == 0) order.add(new Piece(depth + 0.01f, a, b, null, null, 0x50FFFFFF));
-                        if (y == rows - 1) order.add(new Piece(depth + 0.01f, d, c, null, null, 0x50FFFFFF));
-                        if (x == 0) order.add(new Piece(depth + 0.01f, a, d, null, null, 0x50FFFFFF));
-                        if (x == cols - 1) order.add(new Piece(depth + 0.01f, b, c, null, null, 0x50FFFFFF));
+                        if (y == 0) order.add(new Piece(depth + 0.01f, a, b, null, null, edge));
+                        if (y == rows - 1) order.add(new Piece(depth + 0.01f, d, c, null, null, edge));
+                        if (x == 0) order.add(new Piece(depth + 0.01f, a, d, null, null, edge));
+                        if (x == cols - 1) order.add(new Piece(depth + 0.01f, b, c, null, null, edge));
                     }
                     if ((p >>> 24) != 0) col = shade(p | 0xFF000000, f.shade);
                     else if (!marks) continue;
@@ -1292,7 +1397,13 @@ public class PaintScreen extends Screen {
         setFocused(null); // or the shortcuts still go to a text field
         if (history.mouseClicked(mx, my, event.isLeftMouse())) return true;
         if (floating != null && clickFloating(mx, my, event.isLeftMouse(), doubleClick)) return true;
-        int[] at = tool == Tool.SELECT && event.isLeftMouse() ? pixelAt(mx, my) : null;
+        int[] at = event.isLeftMouse() ? pixelAt(mx, my) : null;
+        if (at != null && in3d() && tabbed && minecraft.hasShiftDown()) {
+            dragging = 8;
+            selectFace(at[1] / N);
+            return true;
+        }
+        if (tool != Tool.SELECT) at = null;
         if (at != null) {
             dragging = 7;
             startSelection(at);
@@ -1321,14 +1432,14 @@ public class PaintScreen extends Screen {
             pickColor(originalAt(mx, my));
             return true;
         }
-        if (shape != null && inOriginal(mx, my)) {
+        if (shape != null && (inOriginal(mx, my) || showsPreview() && inPreview(mx, my))) {
             dragging = 6;
             pressX = mx;
             pressY = my;
             previewMoved = false;
             return true;
         }
-        if (faces > 1 && (inPreview(mx, my) || inOriginal(mx, my))) {
+        if (shape == null && faces > 1 && (inPreview(mx, my) || inOriginal(mx, my))) {
             dragging = 4;
             pressX = mx;
             pressY = my;
@@ -1400,7 +1511,11 @@ public class PaintScreen extends Screen {
             int[] hit = pickShape(shape, mainView(), mx, my);
             if (hit != null) applyTool(hit, mx, my, true, true);
         }
-        if (dragging == 6 && !previewMoved && event.isLeftMouse()) floating = null; // a click next to it
+        if (dragging == 6 && !previewMoved && event.isLeftMouse()) {
+            floating = null; // a click next to it
+            int[] hit = in3d() && tabbed && showsPreview() ? pickShape(shape, otherSideView(), mx, my) : null;
+            if (hit != null) selectFace(hit[1] / N);
+        }
         if (dragging == 4 && !previewMoved) {
             int f = faceAt(mx, my);
             if (f >= 0) selectFace(f);
@@ -1474,6 +1589,7 @@ public class PaintScreen extends Screen {
             case 'f' -> setTool(Tool.FILL);
             case 'i' -> setTool(Tool.PICKER);
             case 's' -> setTool(Tool.SELECT);
+            case 'v' -> { if (faces > 1) setView3d(!in3d()); }
             case 'm' -> mirror = !mirror;
             case 't' -> toggleTrace();
             case 'a' -> { if (tabbed) setAllFaces(!allFaces()); }
@@ -1570,7 +1686,7 @@ public class PaintScreen extends Screen {
         ctx.centeredText(font, Component.literal("Paint: ").append(name.copy().withStyle(ChatFormatting.YELLOW)), middle, 8, 0xFFFFFFFF);
         if (floating != null) ctx.centeredText(font, Component.literal(floating.w() + "x" + floating.h() + "  |  Dots or scroll = resize  |  Enter = paste  |  Esc = cancel")
                 .withStyle(ChatFormatting.GREEN), middle, 18, 0xFFFFFFFF);
-        else ctx.centeredText(font, Component.literal("Every " + name.getString() + " in the world will look like this - forever.")
+        else ctx.centeredText(font, Component.literal("Every " + name.getString() + " in the world will look like this.")
                 .withStyle(ChatFormatting.GRAY), middle, 18, 0xFFFFFFFF);
         history.draw(ctx, font, mouseX, mouseY);
         if (roomy) batch.fill(HistoryPanel.SPACE - 3, tabY, HistoryPanel.SPACE - 2, height - 8, 0x60FFFFFF);
@@ -1687,11 +1803,12 @@ public class PaintScreen extends Screen {
         } else if (shape != null) {
             if (showsPreview()) batch.fill(prevX, prevY, prevX + prevSize, prevY + prevSize, 0x40000000);
             if (showsOriginal()) batch.fill(prevX, originalY, prevX + prevSize, originalY + prevSize, 0x40000000);
-            if (showsPreview()) drawShape(batch, shape, pixels, new View(prevX, prevY, prevSize, sYaw + 180, sPitch, shapeBounds(shape)), false, mouseX, mouseY);
-            if (showsOriginal()) drawShape(batch, shape, original, new View(prevX, originalY, prevSize, sYaw, sPitch, shapeBounds(shape)), false, mouseX, mouseY);
-            int ty = textY;
+            if (showsPreview()) drawShape(batch, shape, pixels, otherSideView(), false, mouseX, mouseY);
+            if (showsOriginal()) drawShape(batch, shape, shownOriginal(), new View(prevX, originalY, prevSize, sYaw, sPitch, shapeBounds(shape)), false, mouseX, mouseY);
+            int ty = in3d() ? drawEditing(ctx, textY) + 2 : textY;
             String[] help = {"Click the model", "to paint on it.", "Drag empty space", "or right-drag", "to spin it."};
-            for (int i = 0; i < help.length && ty + i * 9 + 9 <= statusY; i++)
+            // the first two belong together
+            for (int i = 0; i < help.length && ty + Math.max(i, 1) * 9 + 9 <= statusY; i++)
                 ctx.text(font, help[i], prevX, ty + i * 9, i < 2 ? 0xFFFFFF55 : 0xFF777777, false);
         } else if (faces > 1) {
             ctx.text(font, "3D preview", prevX, prevY - 12, 0xFFAAAAAA, false);
@@ -1703,20 +1820,13 @@ public class PaintScreen extends Screen {
                 if (block.model == null) drawFaces(batch, original, originalY);
                 else drawShape(batch, block.model, original, previewView(originalY), false, mouseX, mouseY);
             }
-            int ty = textY;
-            String editing = flat ? "Same on every side" : allFaces() ? "Editing: all faces" : "Editing: " + linkedNames();
-            int ly = ty;
-            for (var line : font.split(Component.literal(editing), Math.max(60, width - prevX - 4))) {
-                if (ly + 9 > statusY) break;
-                ctx.text(font, line, prevX, ly, allFaces() ? 0xFF55FF55 : 0xFFFFFF55, false);
-                ly += 9;
-            }
+            int ly = drawEditing(ctx, textY);
             String[] help = flat ? new String[]{"Drag to spin"} : new String[]{"Drag to spin,", "click a face to edit,", "shift-click for several"};
             if (block.kind == BlockShape.Kind.PARTIAL) help = new String[]{help[0], help[1], help[2], "Dark pixels don't show"};
             for (int i = 0; i < help.length && ly + 2 + i * 9 + 9 <= statusY; i++)
                 ctx.text(font, help[i], prevX, ly + 2 + i * 9, 0xFF777777, false);
             int hf = dragging == 0 && inPreview(mouseX, mouseY) ? faceAt(mouseX, mouseY) : -1;
-            if (hf >= 0) ctx.setTooltipForNextFrame(font, Component.literal(PaintKeys.FACE_NAMES[hf] + " face"), mouseX, mouseY);
+            if (hf >= 0) ctx.setTooltipForNextFrame(font, font.split(previewHelp(hf), 200), mouseX, mouseY);
         } else {
             // tiled preview (3x3) so you can see how it repeats
             ctx.text(font, "Preview", prevX, prevY - 12, 0xFFAAAAAA, false);
@@ -1733,12 +1843,25 @@ public class PaintScreen extends Screen {
         if (used < height - 11)
             ctx.centeredText(font, Component.literal(floating != null ? "Drag = move  |  corners keep the proportions, with Shift they don't"
                     : tool == Tool.SELECT ? "Drag = select  |  Ctrl+C = copy  |  Ctrl+V = paste"
+                    : in3d() && tabbed
+                    ? "Right-click = pick colour  |  shift-click = choose faces  |  arrow keys = turn"
                     : shape != null
                     ? (pieceTabs.isEmpty() ? "Right-click = pick colour  |  arrow keys = turn"
                     : "Right-click = pick colour  |  number keys = pieces  |  arrow keys = turn")
                     : tabbed
                     ? "Right-click = pick colour  |  1-6 = faces, shift = several, A = all"
                     : "Right-click a pixel = pick its colour").withStyle(ChatFormatting.DARK_GRAY), middle, height - 10, 0xFFFFFFFF);
+    }
+
+    /** Which faces are chosen. @return where the text ends */
+    private int drawEditing(GuiGraphicsExtractor ctx, int y) {
+        String editing = flat ? "Same on every side" : allFaces() ? "Editing: all faces" : "Editing: " + linkedNames();
+        for (var line : font.split(Component.literal(editing), Math.max(60, width - prevX - 4))) {
+            if (y + 9 > statusY) break;
+            ctx.text(font, line, prevX, y, allFaces() ? 0xFF55FF55 : 0xFFFFFF55, false);
+            y += 9;
+        }
+        return y;
     }
 
     // hooks for the automated in-game test

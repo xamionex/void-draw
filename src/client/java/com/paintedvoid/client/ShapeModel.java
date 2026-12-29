@@ -151,6 +151,23 @@ public final class ShapeModel {
         return m;
     }
 
+    /** A block that's painted in 3D, but with its six faces below each other like in the painting. @param model null for a full cube */
+    static ShapeModel sixFaces(ShapeModel model) {
+        int n = PaintKeys.SIZE;
+        ShapeModel m = new ShapeModel(n, 6 * n, "Block");
+        for (int f = 0; model == null && f < 6; f++) {
+            float[][] p = {PaintScreen.facePoint(f, 1, 0), PaintScreen.facePoint(f, 0, 0), PaintScreen.facePoint(f, 0, 1), PaintScreen.facePoint(f, 1, 1)};
+            for (float[] c : p) for (int i = 0; i < 3; i++) c[i] *= n;
+            float[] out = PaintScreen.NORMALS[f];
+            m.faces.add(new Face(p, 0, f * n, n, (f + 1) * n, 0, shadeOf(out), null, out));
+        }
+        if (model != null) for (Face f : model.faces) {
+            int face = f.vMin() / n * 3 + f.uMin() / n, x = PaintKeys.tileX(face), y = PaintKeys.tileY(face) - face * n;
+            m.faces.add(new Face(f.p, f.u1 - x, f.v1 - y, f.u2 - x, f.v2 - y, 0, f.shade, f.boxCentre, f.out));
+        }
+        return m;
+    }
+
     boolean hasBlockParts() { return blockParts; }
 
     /** A mob, see MobShape. */

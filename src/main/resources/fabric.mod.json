@@ -3,7 +3,7 @@
   "id": "paintedvoid",
   "version": "${version}",
   "name": "Void Draw",
-  "description": "The world starts as an invisible void. Break a block (or pick up an item) and you get to paint its texture - for everyone, forever.",
+  "description": "The world starts as an invisible void. Break a block (or pick up an item) and you get to paint its texture - for everyone.",
   "authors": ["You & friends"],
   "license": "MIT",
   "icon": "assets/paintedvoid/icon.png",
