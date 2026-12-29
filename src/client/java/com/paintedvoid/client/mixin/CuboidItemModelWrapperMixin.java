@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
-/** Items: invisible until painted, then drawn with the painting. */
+/** Items: drawn with the look of unpainted ones, or with their painting. */
 @Mixin(CuboidItemModelWrapper.class)
 public class CuboidItemModelWrapperMixin {
     @ModifyArg(method = "update", at = @At(value = "INVOKE",

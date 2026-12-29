@@ -3,6 +3,7 @@ package com.paintedvoid.client;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.paintedvoid.PaintKeys;
+import com.paintedvoid.PaintKeys.MobLayer;
 import com.paintedvoid.PaintedVoid;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.Model;
@@ -12,8 +13,13 @@ import net.minecraft.client.renderer.entity.AbstractBoatRenderer;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.state.BoatRenderState;
+import net.minecraft.client.renderer.entity.state.CatRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.entity.state.HorseRenderState;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.entity.state.SheepRenderState;
+import net.minecraft.client.renderer.entity.state.TropicalFishRenderState;
+import net.minecraft.client.renderer.entity.state.WolfRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
@@ -21,6 +27,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.animal.equine.Markings;
+import net.minecraft.world.entity.animal.fish.TropicalFish;
+import net.minecraft.world.item.DyeColor;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
@@ -30,8 +39,29 @@ import java.util.*;
  * so this lets the game draw the mob standing still, and takes over the model it was going to use.
  */
 public final class MobShape {
+    /** The body of a mob, or something that it wears. All of them are below each other in the painter, but each one is a painting of its own. */
+    record Part(Identifier key, int top, int width, int height) {}
+
     /** @param reference the normal texture, laid out like the painting */
-    public record Result(ShapeModel model, int[] reference) {}
+    public record Result(ShapeModel model, int[] reference, List<Part> parts) {
+        /** What's painted already. */
+        void load(int[] pixels) {
+            for (Part part : parts) {
+                int[] painted = ClientPaints.get(part.key);
+                if (painted == null || painted.length != part.width * part.height || ClientPaints.width(part.key) != part.width) continue;
+                for (int y = 0; y < part.height; y++) System.arraycopy(painted, y * part.width, pixels, (part.top + y) * model.texW, part.width);
+            }
+        }
+
+        int[] cut(int[] pixels, Part part) {
+            int[] out = new int[part.width * part.height];
+            for (int y = 0; y < part.height; y++) System.arraycopy(pixels, (part.top + y) * model.texW, out, y * part.width, part.width);
+            return out;
+        }
+
+        /** The pieces that aren't a part of the body. */
+        boolean isWorn(int piece) { return piece >= model.pieces.length - (parts.size() - 1); }
+    }
 
     private record Body(Model<?> model, PoseStack pose, Identifier texture, int tint) {}
 
@@ -40,6 +70,8 @@ public final class MobShape {
     private static final int MAX_PIECES = 6;
     private static boolean capturing;
     private static Body captured;
+    /** The layer that should be captured, or null for the body. */
+    private static MobLayer wanted;
 
     private MobShape() {}
 
@@ -47,6 +79,17 @@ public final class MobShape {
 
     /** Called instead of drawing the body of the mob. */
     public static <S> void capture(Model<? super S> model, S state, PoseStack pose, Identifier texture, int tint) {
+        if (wanted == null) take(model, state, pose, texture, tint);
+    }
+
+    public static boolean wants(MobLayer layer) { return layer != null && layer == wanted; }
+
+    /** Called instead of drawing the layer. White wool can be painted in any color, so its dye isn't there. */
+    static <S> void captureLayer(Model<? super S> model, S state, PoseStack pose, Identifier texture, int tint) {
+        if (wanted != null && texture != null) take(model, state, pose, texture, wanted == MobLayer.WOOL ? -1 : tint);
+    }
+
+    private static <S> void take(Model<? super S> model, S state, PoseStack pose, Identifier texture, int tint) {
         if (captured != null) return;
         model.setupAnim(state);
         PoseStack copy = new PoseStack();
@@ -54,20 +97,32 @@ public final class MobShape {
         captured = new Body(model, copy, texture, tint);
     }
 
-    /** @return null if the mob can't be painted, for example because another mod draws it in its own way */
-    static @Nullable Result of(Identifier key, int entityId) {
+    /** With everything that the mob wears, or only that if the key belongs to it. @return null if the mob can't be painted, for example because another mod draws it in its own way */
+    static @Nullable Result of(Identifier key, int entityId) { return of(key, entityId, ClientPaints.knowsMobLayers()); }
+
+    /** @param withWorn whether to add what the mob wears to its body */
+    static @Nullable Result of(Identifier key, int entityId, boolean withWorn) {
         Minecraft client = Minecraft.getInstance();
         if (client.level == null) return null;
         try {
             Entity entity = client.level.getEntity(entityId);
+            MobLayer only = PaintKeys.mobLayer(key);
             if (entity == null || !key.equals(PaintKeys.of(entity))) {
                 // it's gone already, any other one will do
                 entity = PaintKeys.mobType(key).create(client.level, EntitySpawnReason.LOAD);
                 if (entity != null) entity.setId(-1); // it needs one to be drawn
                 if (entity instanceof Mob mob) mob.setBaby(PaintKeys.isBabyKey(key));
             }
-            Body body = entity == null ? null : body(client.getEntityRenderDispatcher().getRenderer(entity), entity);
-            return body == null ? null : build(body);
+            if (entity == null) return null;
+            Map<Identifier, Body> bodies = new LinkedHashMap<>();
+            var renderer = client.getEntityRenderDispatcher().getRenderer(entity);
+            bodies.put(key, body(renderer, entity, only));
+            if (bodies.get(key) == null) return null;
+            if (only == null && withWorn) for (MobLayer layer : PaintKeys.layersOf(entity)) {
+                Body worn = body(renderer, entity, layer);
+                if (worn != null) bodies.put(layer.of(key), worn);
+            }
+            return build(bodies);
         } catch (RuntimeException e) {
             PaintedVoid.LOGGER.warn("Can't show {} in the painter", key, e);
             return null;
@@ -75,7 +130,7 @@ public final class MobShape {
     }
 
     @SuppressWarnings("unchecked")
-    private static <T extends Entity, S extends EntityRenderState> @Nullable Body body(EntityRenderer<T, S> renderer, Entity entity) {
+    private static <T extends Entity, S extends EntityRenderState> @Nullable Body body(EntityRenderer<T, S> renderer, Entity entity, @Nullable MobLayer layer) {
         if (!(renderer instanceof LivingEntityRenderer<?, ?, ?>) && !(renderer instanceof AbstractBoatRenderer)) return null;
         S state = renderer.createRenderState((T) entity, 1f);
         if (state instanceof LivingEntityRenderState s) {
@@ -89,21 +144,72 @@ public final class MobShape {
             s.yRot = s.hurtTime = s.bubbleAngle = 0;
             s.rowingTimeLeft = s.rowingTimeRight = 0;
         } else return null;
+        if (layer != null) wear(state, layer);
         state.isInvisible = false;
         state.nameTag = null;
         state.leashStates = null;
         captured = null;
         capturing = true;
+        wanted = layer;
         try {
             renderer.submit(state, new PoseStack(), new SubmitNodeStorage(), new CameraRenderState());
             return captured;
         } finally {
             capturing = false;
             captured = null;
+            wanted = null;
         }
     }
 
-    private static @Nullable Result build(Body body) {
+    /** Not every mob of this kind has one, but it can be needed without one of those around. */
+    private static void wear(EntityRenderState state, MobLayer layer) {
+        switch (state) {
+            case SheepRenderState s -> s.isSheared = false;
+            case HorseRenderState s when s.markings == Markings.NONE -> s.markings = Markings.WHITE;
+            case WolfRenderState s when s.collarColor == null -> s.collarColor = DyeColor.RED;
+            case CatRenderState s when s.collarColor == null -> s.collarColor = DyeColor.RED;
+            case TropicalFishRenderState s when (s.pattern.base() == TropicalFish.Base.SMALL) != (layer == MobLayer.SMALL_PATTERN) ->
+                    s.pattern = layer == MobLayer.SMALL_PATTERN ? TropicalFish.Pattern.KOB : TropicalFish.Pattern.FLOPPER;
+            default -> {}
+        }
+    }
+
+    /** A single one of the parts, with its own texture. */
+    private record Built(int texW, int texH, List<String> pieces, List<ShapeModel.Face> faces, int @Nullable [] reference) {}
+
+    /** What a mob wears is a tiny bit further out, because some of it is exactly where its body is. */
+    private static final float LIFT = 0.06f;
+
+    private static @Nullable Result build(Map<Identifier, Body> bodies) {
+        Map<Identifier, Built> built = new LinkedHashMap<>();
+        for (var e : bodies.entrySet()) {
+            Built one = build(e.getValue());
+            if (one != null) built.put(e.getKey(), one);
+            else if (built.isEmpty()) return null;
+        }
+        int texW = built.values().stream().mapToInt(Built::texW).max().orElse(0), texH = built.values().stream().mapToInt(Built::texH).sum();
+        List<Part> parts = new ArrayList<>();
+        List<String> pieces = new ArrayList<>();
+        List<ShapeModel.Face> faces = new ArrayList<>();
+        int[] reference = new int[texW * texH];
+        int top = 0;
+        boolean known = false;
+        for (var e : built.entrySet()) {
+            Built one = e.getValue();
+            MobLayer layer = PaintKeys.mobLayer(e.getKey());
+            int first = pieces.size();
+            if (layer == null) pieces.addAll(one.pieces);
+            else pieces.add(layer.label);
+            for (ShapeModel.Face f : one.faces) faces.add(layer == null ? f : f.moved(first, top, LIFT));
+            if (one.reference != null) for (int y = 0; y < one.texH; y++) System.arraycopy(one.reference, y * one.texW, reference, (top + y) * texW, one.texW);
+            known |= one.reference != null;
+            parts.add(new Part(e.getKey(), top, one.texW, one.texH));
+            top += one.texH;
+        }
+        return new Result(ShapeModel.mob(texW, texH, pieces, faces), known ? reference : null, parts);
+    }
+
+    private static @Nullable Built build(Body body) {
         List<Cube> cubes = new ArrayList<>();
         ModelPart root = body.model.root();
         body.pose.pushPose();
@@ -134,7 +240,7 @@ public final class MobShape {
                 if (reference == null || hasPixels(f, reference, texW)) faces.add(f.inPiece(piece));
             }
         }
-        return faces.isEmpty() ? null : new Result(ShapeModel.mob(texW, texH, pieces, faces), reference);
+        return faces.isEmpty() ? null : new Built(texW, texH, pieces, faces, reference);
     }
 
     private static boolean isShown(ModelPart part, String[] path) {

@@ -71,7 +71,7 @@ final class PaintHistory {
         Component name = PaintKeys.displayName(p.key);
         ShapeModel model = null;
         if (PaintKeys.isMobKey(p.key)) {
-            MobShape.Result mob = MobShape.of(p.key, -1);
+            MobShape.Result mob = MobShape.of(p.key, -1, false);
             if (mob == null) return new ArrayList<>();
             model = mob.model();
         } else if (PaintKeys.isShapeKey(p.key)) model = ShapeModel.of(p.key);

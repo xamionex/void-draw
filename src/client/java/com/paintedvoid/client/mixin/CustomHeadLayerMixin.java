@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.paintedvoid.client.Look;
 import com.paintedvoid.client.ModelPaint;
 import net.minecraft.client.model.object.skull.SkullModelBase;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -33,6 +34,6 @@ public class CustomHeadLayerMixin {
             case DRAGON -> Blocks.DRAGON_HEAD;
             case PIGLIN -> Blocks.PIGLIN_HEAD;
         } : Blocks.AIR;
-        ModelPaint.draw(block, collector, false, () -> original.call(animation, pose, collector, light, model, type, outline, breakProgress));
+        ModelPaint.draw(block, collector, Look.Kind.ITEM, () -> original.call(animation, pose, collector, light, model, type, outline, breakProgress));
     }
 }

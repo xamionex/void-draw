@@ -27,26 +27,26 @@ public final class ModelPaint {
     // models are only collected on the render thread
     private static Block block;
     private static SubmitNodeCollector collector;
-    private static boolean sky;
+    private static Look.Kind kind;
 
-    /** @param showSky whether it looks like the sky where it's clear, like blocks in the world. Items are invisible there. */
-    public static void draw(Block of, SubmitNodeCollector to, boolean showSky, Runnable drawing) {
+    /** @param as whose look it has while it's not painted. Painted blocks also have it where they're clear, and painted items are see-through there. */
+    public static void draw(Block of, SubmitNodeCollector to, Look.Kind as, Runnable drawing) {
         if (!ModelShape.isChanged(of)) {
             drawing.run();
             return;
         }
         Block block = ModelPaint.block;
         SubmitNodeCollector collector = ModelPaint.collector;
-        boolean sky = ModelPaint.sky;
+        Look.Kind kind = ModelPaint.kind;
         ModelPaint.block = of;
         ModelPaint.collector = to;
-        ModelPaint.sky = showSky;
+        ModelPaint.kind = as;
         try {
             drawing.run();
         } finally {
             ModelPaint.block = block;
             ModelPaint.collector = collector;
-            ModelPaint.sky = sky;
+            ModelPaint.kind = kind;
         }
     }
 
@@ -60,7 +60,8 @@ public final class ModelPaint {
             Identifier paint = piece == null ? null : ShapeTextures.model(of, piece);
             // patterns of banners show on top of the painting, but not the colour below them
             if (piece == null) return !PaintFlag.painted(of) || texture instanceof TextureAtlasSprite s && s.contents().name().equals(Sheets.BANNER_PATTERN_BASE.texture());
-            if (sky && ClientOptions.is(PaintOption.HIDE_UNPAINTED_BLOCKS)) MobRender.submitSky(collector, model, state, pose, piece.file(), light, overlay);
+            if (kind == Look.Kind.ITEM && paint == null) collector.submitModel(model, state, pose, LookTypes.model(kind, piece.file()), light, overlay, outline);
+            else if (kind != Look.Kind.ITEM && ClientOptions.is(PaintOption.HIDE_UNPAINTED_BLOCKS)) MobRender.submitLook(kind, collector, model, state, pose, piece.file(), light, overlay);
             if (paint != null) collector.submitModel(model, state, pose, RenderTypes.entityCutoutCull(paint), light, overlay, outline);
             return true;
         } finally {
@@ -69,10 +70,10 @@ public final class ModelPaint {
     }
 
     /** For items, and for blocks that aren't in the world, like the chest in a minecart. */
-    public record Painted<T>(Block block, SpecialModelRenderer<T> original, boolean showSky) implements SpecialModelRenderer<T> {
+    public record Painted<T>(Block block, SpecialModelRenderer<T> original, Look.Kind kind) implements SpecialModelRenderer<T> {
         @Override
         public void submit(T argument, PoseStack pose, SubmitNodeCollector collector, int light, int overlay, boolean glint, int outline) {
-            draw(block, collector, showSky, () -> original.submit(argument, pose, collector, light, overlay, glint, outline));
+            draw(block, collector, kind, () -> original.submit(argument, pose, collector, light, overlay, glint, outline));
         }
 
         @Override

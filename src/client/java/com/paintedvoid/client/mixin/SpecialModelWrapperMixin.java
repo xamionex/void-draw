@@ -1,6 +1,7 @@
 package com.paintedvoid.client.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
+import com.paintedvoid.client.Look;
 import com.paintedvoid.client.ModelPaint;
 import com.paintedvoid.client.ModelShape;
 import net.minecraft.client.renderer.item.SpecialModelWrapper;
@@ -17,6 +18,6 @@ public class SpecialModelWrapperMixin {
     @ModifyArg(method = "update", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/item/ItemStackRenderState$LayerRenderState;setupSpecialModel(Lnet/minecraft/client/renderer/special/SpecialModelRenderer;Ljava/lang/Object;)V"))
     private SpecialModelRenderer<?> paintedvoid$paint(SpecialModelRenderer<?> renderer, @Local(argsOnly = true) ItemStack stack) {
-        return stack.getItem() instanceof BlockItem item && ModelShape.isSpecial(item.getBlock()) ? new ModelPaint.Painted<>(item.getBlock(), renderer, false) : renderer;
+        return stack.getItem() instanceof BlockItem item && ModelShape.isSpecial(item.getBlock()) ? new ModelPaint.Painted<>(item.getBlock(), renderer, Look.Kind.ITEM) : renderer;
     }
 }

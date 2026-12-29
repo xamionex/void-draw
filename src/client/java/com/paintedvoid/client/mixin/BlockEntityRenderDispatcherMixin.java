@@ -3,6 +3,7 @@ package com.paintedvoid.client.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.paintedvoid.client.Look;
 import com.paintedvoid.client.ModelPaint;
 import com.paintedvoid.client.ModelShape;
 import com.paintedvoid.client.PaintFlag;
@@ -35,6 +36,6 @@ public abstract class BlockEntityRenderDispatcherMixin {
             target = "Lnet/minecraft/client/renderer/blockentity/BlockEntityRenderer;submit(Lnet/minecraft/client/renderer/blockentity/state/BlockEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V"))
     private void paintedvoid$paint(BlockEntityRenderer<?, BlockEntityRenderState> renderer, BlockEntityRenderState state, PoseStack pose, SubmitNodeCollector collector,
                                    CameraRenderState camera, Operation<Void> original) {
-        ModelPaint.draw(((BlockEntityRenderStateAccessor) state).paintedvoid$getBlockState().getBlock(), collector, true, () -> original.call(renderer, state, pose, collector, camera));
+        ModelPaint.draw(((BlockEntityRenderStateAccessor) state).paintedvoid$getBlockState().getBlock(), collector, Look.Kind.BLOCK, () -> original.call(renderer, state, pose, collector, camera));
     }
 }

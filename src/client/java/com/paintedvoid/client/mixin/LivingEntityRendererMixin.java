@@ -49,8 +49,10 @@ public abstract class LivingEntityRendererMixin {
 
     @WrapOperation(method = SUBMIT, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/entity/layers/RenderLayer;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;ILnet/minecraft/client/renderer/entity/state/EntityRenderState;FF)V"))
-    private void paintedvoid$hideLayers(RenderLayer<?, ?> layer, PoseStack pose, SubmitNodeCollector collector, int light, EntityRenderState state, float yRot, float xRot,
+    private void paintedvoid$drawLayers(RenderLayer<?, ?> layer, PoseStack pose, SubmitNodeCollector collector, int light, EntityRenderState state, float yRot, float xRot,
                                         Operation<Void> original) {
-        if (!MobShape.isCapturing() && !MobRender.hidesLayer(layer, state)) original.call(layer, pose, collector, light, state, yRot, xRot);
+        Runnable drawing = () -> original.call(layer, pose, collector, light, state, yRot, xRot);
+        if (!MobShape.isCapturing()) MobRender.drawLayer(layer, state, collector, drawing);
+        else if (MobShape.wants(MobRender.layerOf(layer, state))) drawing.run();
     }
 }

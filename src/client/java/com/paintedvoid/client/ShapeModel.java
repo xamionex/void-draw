@@ -17,6 +17,7 @@ import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * The real 3D shape of things that aren't a plain cube (armour on a body, a shield), as the boxes
@@ -76,6 +77,13 @@ public final class ShapeModel {
         }
 
         Face inPiece(int piece) { return with(piece, 0); }
+
+        /** Further down in the texture, and a bit further out. */
+        Face moved(int piece, int down, float lift) {
+            float[][] moved = new float[4][];
+            for (int i = 0; i < 4; i++) moved[i] = new float[]{p[i][0] + out[0] * lift, p[i][1] + out[1] * lift, p[i][2] + out[2] * lift};
+            return new Face(moved, u1, v1 + down, u2, v2 + down, piece, shade, null, out);
+        }
 
         private Face with(int piece, float dx) {
             float[][] moved = new float[4][];
@@ -306,10 +314,12 @@ public final class ShapeModel {
     }
 
     /** Texture pixels used by the given piece (or every piece for -1). */
-    public boolean[] used(int piece) {
+    public boolean[] used(int piece) { return used(f -> piece < 0 || f.piece == piece); }
+
+    boolean[] used(Predicate<Face> which) {
         boolean[] out = new boolean[texW * texH];
         for (Face f : faces) {
-            if (piece >= 0 && f.piece != piece) continue;
+            if (!which.test(f)) continue;
             for (int v = f.vMin(); v < f.vMax(); v++)
                 for (int u = f.uMin(); u < f.uMax(); u++) out[v * texW + u] = true;
         }

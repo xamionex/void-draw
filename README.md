@@ -1,18 +1,22 @@
 # Void Draw
 
-A Minecraft mod (Fabric, **Minecraft 26.4.1**) where the world starts out invisible and you and your friends paint it back in.
+A Minecraft mod (Fabric, **Minecraft 26.4.1**) where the world starts out empty and you and your friends paint it back in.
 
 This is a port of [xuemetic/void-draw](https://github.com/xuemetic/void-draw), which is for Minecraft 1.21.5.
 
 ![Painting the Dirt block, with earlier faces on the left](screenshots/painting-dirt.png)
 
-Every block looks like the sky, and every item, liquid and piece of armour starts out invisible. Mobs and boats look like the sky too. The first time anyone breaks a block, picks up an item, touches a liquid, puts on armour, or meets a mob or boat that nobody has painted yet, a paint editor opens. Whatever you paint becomes how **every** one of those looks, for everyone. While you paint, the others see **\<Drawing>** above your name. Mobs, boats, armour, shields, beds and small blocks like torches and lanterns are painted in 3D, straight onto their real shape, and flowers and crops on a single canvas. Other blocks are painted in 3D too, and **3D view** below the tools switches to a flat canvas for one face at a time. Doors and tall plants like sunflowers have separate paintings for their top and bottom, and so do the helmet, chestplate, leggings and boots of worn armour. If a plant has several parts, like the flower and the stem of a sunflower, you can choose one above the canvas, just like with mobs. Later, press **K** (changeable in Controls) to re-paint the mob or boat you are looking at, the item in your hand, or the block you are looking at when your hand is empty.
+Every block is a purple and black checkerboard, mobs and boats look like an end portal, items and armour like the world border, and liquids are invisible. When you first start the game with it, you choose how all of that looks, or draw it yourself. The first time anyone breaks a block, picks up an item, touches a liquid, puts on armour, or meets a mob or boat that nobody has painted yet, a paint editor opens. Whatever you paint becomes how **every** one of those looks, for everyone. While you paint, the others see **\<Drawing>** above your name. Mobs, boats, armour, shields, beds and small blocks like torches and lanterns are painted in 3D, straight onto their real shape, and flowers and crops on a single canvas. Other blocks are painted in 3D too, and **3D view** below the tools switches to a flat canvas for one face at a time. Doors and tall plants like sunflowers have separate paintings for their top and bottom, and so do the helmet, chestplate, leggings and boots of worn armour. If a plant has several parts, like the flower and the stem of a sunflower, you can choose one above the canvas, just like with mobs. Later, press **K** (changeable in Controls) to re-paint the mob or boat you are looking at, the item in your hand, or the block you are looking at when your hand is empty.
 
 ![A house, trees, a pond and animals that were all painted](screenshots/painted-world.png)
 
 Above the canvas you choose the faces that are painted together. Click one to select only that one, or **Shift**-click several, there or on the block itself. In 3D you can also paint on any other face, which only changes that one.
 
 ![Painting the sides of a log in 3D](screenshots/painter.png)
+
+Some mobs wear something on top of their body: the wool of sheep, the outside of slimes, the clothes of drowned, strays, bogged and frostbites, the markings of horses, the patterns of tropical fish and the collars of pets. They're painted together with the mob and can be chosen above the canvas like its head and legs. When all parts are shown, a button in the corner hides them, so you can paint the sheep below its wool. Dyed sheep color what you painted, and white ones show it exactly like that.
+
+![Painting a sheep, with a button to hide its wool](screenshots/painting-wool.png)
 
 **Later** closes the painter for now. **Let someone else do this** leaves it to the others: you can't paint that block, item or mob for 2 minutes.
 
@@ -45,10 +49,18 @@ Open the pause menu and click **Void Draw...**, or use the settings button in [M
 
 These are only for you:
 
+- **On Empty Texture for Entity** (End Portal), **Block** (Missing Texture) and **Item** (World Border (Blue)): what mobs and boats, blocks, and items and worn armour look like where they have no painting. Choose from Invisible, which always matches the sky behind it, Sky (Day), Sky (Night), Void, End Portal, Missing Texture, World Border (Blue, Red or Green) and Custom 1, 2 and 3. With a custom one, the **Draw Custom** button below the option opens the painter to draw it. Pixels that you leave clear show the sky on blocks and mobs, and nothing on items.
+- **Run Setup Again**: opens what you saw when you first started the game, with a preview of all three.
 - **Show Original** (on): shows the normal look of what you paint below the preview.
 - **Show Other Side** (off): also shows mobs, armour and other 3D shapes from the other side.
 - **Paint Blocks in 3D** (on): blocks are painted on their 3D shape instead of a flat canvas. The painter has a button for it too.
 - **Deselect Top/Front When It's Different** (on): if the top, bottom or front of a block looks different from its sides, the painter starts with only the sides selected. You can paint the others separately then.
+
+![Unpainted blocks as a checkerboard, mobs as an end portal, and items and armour as a world border](screenshots/looks.png)
+
+![The setup, with previews of a mob, a block and an item](screenshots/setup.png)
+
+![The options, with a button to draw Custom 1](screenshots/options.png)
 
 The others are different in each world. Only the host and operators can change them, here or with `/paintedvoid option`:
 
@@ -70,9 +82,9 @@ The host can bring over the paintings of another world: open the options, click 
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-draw-2.7.0+26.4.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-draw-2.8.0+26.4.1.jar`** from the [latest release](../../releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
-3. Start Minecraft with the **Fabric 26.4.1** profile.
+3. Start Minecraft with the **Fabric 26.4.1** profile. The setup opens on the title screen once. The program argument `--skip-onboarding` turns it off.
 
 It works with [Sodium](https://modrinth.com/mod/sodium) 0.9 too.
 

@@ -1,13 +1,17 @@
 package com.paintedvoid.client.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.paintedvoid.PaintKeys;
 import com.paintedvoid.PaintOption;
 import com.paintedvoid.client.ClientOptions;
 import com.paintedvoid.client.ClientPaints;
+import com.paintedvoid.client.LookTypes;
 import com.paintedvoid.client.ShapeTextures;
 import net.minecraft.client.renderer.entity.layers.EquipmentLayerRenderer;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.resources.model.EquipmentClientInfo;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -16,11 +20,9 @@ import net.minecraft.world.item.equipment.EquipmentAsset;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Worn armour is invisible until someone paints it, then it's drawn with the painting. */
+/** Worn armour has the look of unpainted items until someone paints it, then it's drawn with the painting. */
 @Mixin(EquipmentLayerRenderer.class)
 public class EquipmentLayerRendererMixin {
     @Unique
@@ -35,11 +37,25 @@ public class EquipmentLayerRendererMixin {
         };
     }
 
-    @Inject(method = RENDER, at = @At("HEAD"), cancellable = true)
-    private void paintedvoid$hide(CallbackInfoReturnable<Integer> cir, @Local(argsOnly = true) EquipmentClientInfo.LayerType type,
-                                  @Local(argsOnly = true) ResourceKey<EquipmentAsset> asset, @Local(argsOnly = true) ItemStack stack, @Local(argsOnly = true, ordinal = 2) int order) {
+    @Unique
+    private static boolean paintedvoid$hasLook(EquipmentClientInfo.LayerType type, ResourceKey<EquipmentAsset> asset, ItemStack stack) {
         Identifier key = paintedvoid$key(type, asset, stack);
-        if (key != null && ClientPaints.get(key) == null && ClientOptions.is(PaintOption.HIDE_UNPAINTED_BLOCKS)) cir.setReturnValue(order);
+        return key != null && ClientPaints.get(key) == null && ClientOptions.is(PaintOption.HIDE_UNPAINTED_BLOCKS);
+    }
+
+    @WrapOperation(method = RENDER, at = {
+            @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/rendertype/RenderTypes;armorCutoutNoCull(Lnet/minecraft/resources/Identifier;)Lnet/minecraft/client/renderer/rendertype/RenderType;"),
+            @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/rendertype/RenderTypes;armorCutoutNoCullGlint(Lnet/minecraft/resources/Identifier;)Lnet/minecraft/client/renderer/rendertype/RenderType;")})
+    private RenderType paintedvoid$look(Identifier texture, Operation<RenderType> original, @Local(argsOnly = true) EquipmentClientInfo.LayerType type,
+                                        @Local(argsOnly = true) ResourceKey<EquipmentAsset> asset, @Local(argsOnly = true) ItemStack stack) {
+        return paintedvoid$hasLook(type, asset, stack) ? LookTypes.worn(texture) : original.call(texture);
+    }
+
+    /** Nothing gives away what it is. */
+    @ModifyExpressionValue(method = RENDER, at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;get(Lnet/minecraft/core/component/DataComponentType;)Ljava/lang/Object;"))
+    private Object paintedvoid$noTrim(Object trim, @Local(argsOnly = true) EquipmentClientInfo.LayerType type,
+                                      @Local(argsOnly = true) ResourceKey<EquipmentAsset> asset, @Local(argsOnly = true) ItemStack stack) {
+        return paintedvoid$hasLook(type, asset, stack) ? null : trim;
     }
 
     @ModifyVariable(method = RENDER, at = @At("STORE"), name = "layerTexture")

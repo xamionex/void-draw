@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.render.fluid.v1.FluidRenderingRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.KeyMapping;
@@ -52,7 +53,7 @@ public class PaintedVoidClient implements ClientModInitializer {
     private static KeyMapping repaintKey;
     /** Kinds of mobs that opened the painter once already, so looking at them doesn't any more. */
     private static final Set<Identifier> seenMobs = new HashSet<>();
-    /** A painter that has to wait until the screens of Void Record are closed, or it would interrupt a recording. */
+    /** A painter that has to wait until another screen is closed, see isInterruptible. */
     private static Payloads.OpenPainter waiting;
     /** Void Record goes from its list to the recorder without a screen in between for a moment. */
     private static final int WAIT_TICKS = 5;
@@ -82,11 +83,13 @@ public class PaintedVoidClient implements ClientModInitializer {
             });
         });
 
+        PictureInPictureRendererRegistry.register(ctx -> new LookPreview.Renderer());
         registerLiquid(Fluids.WATER, Blocks.WATER);
         registerLiquid(Fluids.LAVA, Blocks.LAVA);
 
         ClientPlayNetworking.registerGlobalReceiver(Payloads.Halves.ID, (p, ctx) -> {});
         ClientPlayNetworking.registerGlobalReceiver(Payloads.ArmorPieces.ID, (p, ctx) -> {});
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.MobLayers.ID, (p, ctx) -> {});
         ClientPlayNetworking.registerGlobalReceiver(Payloads.SyncPaint.ID,
                 (p, ctx) -> ClientPaints.accept(p.key(), p.width(), p.pixels(), p.painter()));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.Options.ID, (p, ctx) -> ClientOptions.accept(p));
@@ -122,14 +125,21 @@ public class PaintedVoidClient implements ClientModInitializer {
         ClientPaints.tick(client);
         while (repaintKey.consumeClick()) requestRepaint(client);
         openWaiting(client);
+        SetupScreen.openOnce(client);
         BusyPlayers.tick(client);
         lookAtMob(client);
+    }
+
+    /** Recordings, own looks and options would be lost or forgotten if a painter took their place. */
+    private static boolean isInterruptible(Screen screen) {
+        return screen == null || !(screen instanceof PaintScreen painter && painter.isCustom()) && !(screen instanceof OptionsScreen) && !(screen instanceof ImportScreen)
+                && !(screen instanceof SetupScreen) && !screen.getClass().getName().startsWith("com.voidrecord.");
     }
 
     private static void openWaiting(Minecraft client) {
         if (waiting == null) return;
         Screen screen = client.gui.screen();
-        if (screen != null && screen.getClass().getName().startsWith("com.voidrecord.")) waited = 0;
+        if (!isInterruptible(screen)) waited = 0;
         else if (waited++ >= WAIT_TICKS) {
             Payloads.OpenPainter next = waiting;
             waiting = null;
@@ -161,7 +171,10 @@ public class PaintedVoidClient implements ClientModInitializer {
         if (client.player == null || client.player.isSpectator() || client.gui.screen() != null) return;
         Entity mob = targetedMob(client);
         Identifier key = mob == null ? null : PaintKeys.of(mob);
-        if (key == null || ClientPaints.get(key) != null || !seenMobs.add(key)) return;
+        if (key == null) return;
+        boolean isNew = ClientPaints.get(key) == null && seenMobs.add(key);
+        if (ClientPaints.knowsMobLayers()) for (PaintKeys.MobLayer layer : PaintKeys.layersOf(mob)) isNew |= ClientPaints.get(layer.of(key)) == null && seenMobs.add(layer.of(key));
+        if (!isNew) return;
         ClientPlayNetworking.send(new Payloads.PaintMob(mob.getId(), true));
     }
 

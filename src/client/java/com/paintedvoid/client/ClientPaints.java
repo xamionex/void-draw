@@ -67,6 +67,9 @@ public final class ClientPaints {
     /** Servers with an older version only know one painting for both halves of doors and tall plants. */
     static boolean separateHalves() { return ClientPlayNetworking.canSend(Payloads.Halves.ID); }
 
+    /** Servers with an older version can't save what mobs wear. */
+    static boolean knowsMobLayers() { return ClientPlayNetworking.canSend(Payloads.SubmitLayer.ID); }
+
     public static String painter(Identifier key) { return PAINTERS.get(key); }
     public static int width(Identifier key) { return WIDTHS.getOrDefault(key, 0); }
     public static int count() { return PAINTS.size(); }
@@ -170,6 +173,7 @@ public final class ClientPaints {
     public static void onAtlasUploaded(TextureAtlas atlas) {
         PaintedItems.clearCache();
         PaintSheet.releaseImages(atlas);
+        LookUniforms.updateSheet(); // the resource packs may have changed
         PAINTS.forEach((key, pixels) -> {
             if (PaintSheet.contains(key)) PaintSheet.upload(atlas, key, pixels, 0);
         });

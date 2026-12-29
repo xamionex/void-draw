@@ -67,6 +67,9 @@ public final class PaintServer {
     /** Mobs that a player's game can't show in the painter, for example because another mod draws them in its own way. */
     private final Map<UUID, Set<Identifier>> impossible = new HashMap<>();
 
+    /** What the mob wears, from players whose painting of its body is still on its way. */
+    private final Map<UUID, Map<Identifier, PaintFiles.Painting>> layers = new HashMap<>();
+
     private static final int IMPORTS_PER_TICK = 20;
     private boolean importing;
     /** Paintings that were read already and still have to be brought in. */
@@ -230,9 +233,22 @@ public final class PaintServer {
         return ServerPlayNetworking.canSend(player, Payloads.ArmorPieces.ID);
     }
 
+    /** Before 2.8.0, what mobs wear on top of their body couldn't be painted. */
+    private static boolean knowsMobLayers(ServerPlayer player) {
+        return ServerPlayNetworking.canSend(player, Payloads.MobLayers.ID);
+    }
+
+    /** Is there nothing left to paint? For mobs that includes what the one in front of the player wears. */
+    private boolean isDone(ServerPlayer player, Identifier key) {
+        if (!isPainted(key)) return false;
+        Entity mob = models.getOrDefault(player.getUUID(), Map.of()).get(key);
+        return mob == null || !knowsMobLayers(player) || PaintKeys.layersOf(mob).stream().allMatch(layer -> isPainted(layer.of(key)));
+    }
+
     private static void sendPainting(ServerPlayer player, Payloads.SyncPaint painting) {
         if (!hasMod(player) || PaintKeys.isTopKey(painting.key()) && !knowsHalves(player)) return;
         if (PaintKeys.isArmorPiece(painting.key()) && !knowsArmorPieces(player)) return;
+        if (PaintKeys.isMobLayer(painting.key()) && !knowsMobLayers(player)) return;
         ServerPlayNetworking.send(player, painting);
     }
 
@@ -290,7 +306,7 @@ public final class PaintServer {
     }
 
     private void request(ServerPlayer player, Identifier key, boolean fromPickup, boolean fromTouch) {
-        if (key == null || isPainted(key) || !(PaintKeys.isMobKey(key) || isValid(key)) || !hasMod(player)) return;
+        if (key == null || isDone(player, key) || !(PaintKeys.isMobKey(key) || isValid(key)) || !hasMod(player)) return;
         UUID id = player.getUUID();
         if (hasPassed(player, key, !fromPickup)) return;
         if (fromTouch) {
@@ -351,6 +367,7 @@ public final class PaintServer {
 
     private void stopPainting(UUID id) {
         active.remove(id);
+        layers.remove(id);
         Model model = posing.remove(id);
         if (model != null) model.mob.setDeltaMovement(model.movement);
     }
@@ -458,7 +475,7 @@ public final class PaintServer {
         while (q != null && !q.isEmpty()) {
             Identifier next = q.poll();
             // someone else may have painted it while it was queued, or be painting it right now
-            if (isPainted(next) || reservedBy.containsKey(next)) continue;
+            if (isDone(player, next) || reservedBy.containsKey(next)) continue;
             // mobs were turned off in the meantime
             if (PaintKeys.isMobKey(next) && !is(PaintOption.DRAW_MOBS)) continue;
             open(player, next);
@@ -476,14 +493,29 @@ public final class PaintServer {
         for (ServerPlayer p : server.getPlayerList().getPlayers()) sendPainting(p, msg);
     }
 
+    private void finishChanged(Identifier key, PaintFiles.Painting painting) {
+        if (!isPainted(key) || mobWidths.get(key) != painting.width() || !Arrays.equals(paints.get(key), painting.pixels())) finish(key, painting);
+    }
+
+    /** Kept until the body arrives too, see onSubmit. */
+    public void onSubmitLayer(ServerPlayer player, Identifier key, int width, int[] px) {
+        UUID id = player.getUUID();
+        if (!PaintKeys.isMobLayer(key) || !PaintKeys.bodyOf(key).equals(active.get(id)) || !PaintKeys.isRightSize(key, px.length, width)) return;
+        layers.computeIfAbsent(id, k -> new LinkedHashMap<>()).put(key, new PaintFiles.Painting(px.clone(), width, player.getName().getString()));
+    }
+
     public void onSubmit(ServerPlayer player, Identifier key, int width, int[] px) {
         UUID id = player.getUUID();
         if (!key.equals(active.get(id))) return; // not yours to paint
+        Map<Identifier, PaintFiles.Painting> worn = layers.getOrDefault(id, Map.of());
         stopPainting(id);
         reservedBy.remove(key);
         if (PaintKeys.isRightSize(key, px.length, width)) {
             String name = player.getName().getString();
-            finish(key, new PaintFiles.Painting(px.clone(), width, name));
+            worn.forEach(this::finishChanged);
+            // whoever only painted the wool didn't paint the sheep
+            if (worn.isEmpty()) finish(key, new PaintFiles.Painting(px.clone(), width, name));
+            else finishChanged(key, new PaintFiles.Painting(px.clone(), width, name));
             server.getPlayerList().broadcastSystemMessage(Component.literal(name + " painted ").withStyle(ChatFormatting.YELLOW)
                     .append(PaintKeys.displayName(key).copy().withStyle(ChatFormatting.GOLD))
                     .append(Component.literal("!").withStyle(ChatFormatting.YELLOW)), false);
@@ -603,7 +635,7 @@ public final class PaintServer {
     /** Without mobs, because there's no list of all the ones that can be painted, and without whole sets of armour, which are only left from older versions. */
     public int count() { return (int) paints.keySet().stream().filter(key -> !PaintKeys.isMobKey(key) && !PaintKeys.isArmorSet(key)).count(); }
 
-    public int mobCount() { return mobWidths.size(); }
+    public int mobCount() { return (int) mobWidths.keySet().stream().filter(key -> !PaintKeys.isMobLayer(key)).count(); }
 
     public int total() {
         if (validKeys == null) validKeys = PaintKeys.allKeys();

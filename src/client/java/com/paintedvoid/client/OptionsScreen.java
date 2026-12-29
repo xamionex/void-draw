@@ -23,6 +23,10 @@ public class OptionsScreen extends OptionsSubScreen {
     @Override
     protected void addOptions() {
         list.addHeader(Component.translatable("options.paintedvoid.personal"));
+        for (Look.Kind kind : new Look.Kind[]{Look.Kind.ENTITY, Look.Kind.BLOCK, Look.Kind.ITEM}) addLook(kind);
+        Button setup = Button.builder(Component.translatable("options.paintedvoid.setup"), b -> minecraft.gui.setScreen(new SetupScreen(new OptionsScreen(lastScreen)))).width(310).build();
+        setup.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.setup.description")));
+        list.addBig(setup);
         CycleButton<Boolean> original = CycleButton.onOffBuilder(PersonalOptions.showOriginal()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.show_original"),
                 (b, value) -> PersonalOptions.setShowOriginal(value));
         original.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.show_original.description")));
@@ -57,6 +61,31 @@ public class OptionsScreen extends OptionsSubScreen {
         imports.setTooltip(Tooltip.create(Component.translatable("paintedvoid.import.description")));
         imports.active = editable;
         list.addBig(imports);
+    }
+
+    /** With a button below it to draw the look, if it's one of the player's own. */
+    private void addLook(Look.Kind kind) {
+        String name = "options.paintedvoid." + kind.id();
+        Look now = PersonalOptions.look(kind);
+        CycleButton<Look> look = CycleButton.builder(Look::label, now).withValues(Look.values()).create(0, 0, 310, 20, Component.translatable(name), (b, value) -> {
+            boolean changesButton = PersonalOptions.look(kind).custom() != value.custom();
+            PersonalOptions.setLook(kind, value);
+            if (changesButton) reopen();
+        });
+        look.setTooltip(Tooltip.create(Component.translatable(name + ".description")));
+        list.addBig(look);
+        if (now.custom() == 0) return;
+        Button draw = Button.builder(Component.translatable("options.paintedvoid.draw_look", now.custom()), b -> minecraft.gui.setScreen(new PaintScreen(now.custom(), this))).width(310).build();
+        draw.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.draw_look.description")));
+        list.addBig(draw);
+    }
+
+    /** Other buttons are needed now. The game would keep the old ones if this screen just built them again. */
+    private void reopen() {
+        OptionsScreen next = new OptionsScreen(lastScreen);
+        double scrolled = list.scrollAmount();
+        minecraft.gui.setScreen(next);
+        next.list.setScrollAmount(scrolled);
     }
 
     private static class PercentSlider extends AbstractSliderButton {

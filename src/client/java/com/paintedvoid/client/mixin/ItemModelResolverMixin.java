@@ -2,7 +2,9 @@ package com.paintedvoid.client.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
 import com.paintedvoid.client.ClientPaints;
+import com.paintedvoid.client.Look;
 import com.paintedvoid.client.PaintFlag;
+import com.paintedvoid.client.PersonalOptions;
 import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.world.item.ItemStack;
@@ -17,6 +19,10 @@ public class ItemModelResolverMixin {
     @Inject(method = "appendItemLayers", at = @At("HEAD"))
     private void paintedvoid$identify(CallbackInfo ci, @Local(argsOnly = true) ItemStackRenderState output, @Local(argsOnly = true) ItemStack stack) {
         if (PaintFlag.painted(stack.getItem())) output.appendModelIdentityElement(ClientPaints.get(ClientPaints.keyOf(stack.getItem())));
-        else output.appendModelIdentityElement(PaintFlag.visible(stack.getItem()));
+        else if (PaintFlag.visible(stack.getItem())) output.appendModelIdentityElement(true);
+        else {
+            output.appendModelIdentityElement(PersonalOptions.itemIdentity());
+            if (PersonalOptions.look(Look.Kind.ITEM).isAnimated()) output.setAnimated();
+        }
     }
 }

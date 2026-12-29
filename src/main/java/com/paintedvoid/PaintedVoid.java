@@ -46,6 +46,8 @@ public class PaintedVoid implements ModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(Payloads.Halves.ID, Payloads.Halves.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.ArmorPieces.ID, Payloads.ArmorPieces.CODEC);
         PayloadTypeRegistry.serverboundPlay().registerLarge(Payloads.SubmitPaint.ID, Payloads.SubmitPaint.CODEC, Payloads.MAX_BYTES);
+        PayloadTypeRegistry.serverboundPlay().registerLarge(Payloads.SubmitLayer.ID, Payloads.SubmitLayer.CODEC, Payloads.MAX_BYTES);
+        PayloadTypeRegistry.clientboundPlay().register(Payloads.MobLayers.ID, Payloads.MobLayers.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.PaintMob.ID, Payloads.PaintMob.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.Busy.ID, Payloads.Busy.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.FindImports.ID, Payloads.FindImports.CODEC);
@@ -89,6 +91,9 @@ public class PaintedVoid implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(Payloads.ArmorPieces.ID, (payload, ctx) -> {});
         ServerPlayNetworking.registerGlobalReceiver(Payloads.SubmitPaint.ID, (payload, ctx) -> {
             if (paintServer != null) paintServer.onSubmit(ctx.player(), payload.key(), payload.width(), payload.pixels());
+        });
+        ServerPlayNetworking.registerGlobalReceiver(Payloads.SubmitLayer.ID, (payload, ctx) -> {
+            if (paintServer != null) paintServer.onSubmitLayer(ctx.player(), payload.key(), payload.width(), payload.pixels());
         });
         ServerPlayNetworking.registerGlobalReceiver(Payloads.Repaint.ID, (payload, ctx) -> {
             if (paintServer != null) paintServer.onRepaint(ctx.player(), payload.key());

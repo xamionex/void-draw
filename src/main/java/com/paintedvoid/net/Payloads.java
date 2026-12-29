@@ -61,6 +61,25 @@ public final class Payloads {
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 
+    /**
+     * Client -> server: the painting of what a mob wears. Comes right before SubmitPaint with the one of its body.
+     * Versions before 2.8.0 can't receive this, and the other way round they can't receive MobLayers.
+     */
+    public record SubmitLayer(Identifier key, int width, int[] pixels) implements CustomPacketPayload {
+        public static final Type<SubmitLayer> ID = id("submit_layer");
+        public static final StreamCodec<RegistryFriendlyByteBuf, SubmitLayer> CODEC = StreamCodec.ofMember(
+                (p, buf) -> { buf.writeIdentifier(p.key); buf.writeVarInt(p.width); buf.writeVarIntArray(p.pixels); },
+                buf -> new SubmitLayer(buf.readIdentifier(), buf.readVarInt(), readPixels(buf)));
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    /** Never sent. It tells the server that this player's version can paint what mobs wear. */
+    public record MobLayers() implements CustomPacketPayload {
+        public static final Type<MobLayers> ID = id("mob_layers");
+        public static final StreamCodec<RegistryFriendlyByteBuf, MobLayers> CODEC = StreamCodec.unit(new MobLayers());
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
     /** Client -> server: open the painter again for this key, to change its painting. */
     public record Repaint(Identifier key) implements CustomPacketPayload {
         public static final Type<Repaint> ID = id("repaint");

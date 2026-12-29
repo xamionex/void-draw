@@ -8,6 +8,13 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.sheep.Sheep;
+import net.minecraft.world.entity.animal.fish.TropicalFish;
+import net.minecraft.world.entity.animal.equine.Horse;
+import net.minecraft.world.entity.animal.equine.Markings;
+import net.minecraft.world.entity.animal.wolf.Wolf;
+import net.minecraft.world.entity.animal.feline.Cat;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
@@ -178,15 +185,68 @@ public final class PaintKeys {
     }
 
     public static boolean isMobKey(Identifier key) {
-        return key.getPath().startsWith(MOB) || isBabyKey(key);
+        return key.getPath().startsWith(MOB) || key.getPath().startsWith(BABY) || isMobLayer(key);
     }
 
     public static boolean isBabyKey(Identifier key) {
-        return key.getPath().startsWith(BABY);
+        return key.getPath().startsWith(BABY) || key.getPath().startsWith(BABY_LAYER);
+    }
+
+    private static final String LAYER = "mob_layer_", BABY_LAYER = "mob_baby_layer_";
+
+    /**
+     * What some mobs wear on top of their body, with a texture of its own. It's painted together with the body, but saved separately,
+     * e.g. "minecraft:mob_layer_wool/sheep". Versions before 2.8.0 don't know these.
+     */
+    public enum MobLayer {
+        WOOL("Wool"), OUTSIDE("Outside"), CLOTHES("Clothes"), SMALL_PATTERN("Pattern"), LARGE_PATTERN("Pattern"), MARKINGS("Markings"), COLLAR("Collar");
+
+        public final String label;
+
+        MobLayer(String label) { this.label = label; }
+
+        /** Is it only a drawing on the body, and not around it? */
+        public boolean isFlat() { return this == MARKINGS || this == COLLAR; }
+
+        /** @param body the key of the mob */
+        public Identifier of(Identifier body) {
+            return body.withPath(path -> (isBabyKey(body) ? BABY_LAYER : LAYER) + name().toLowerCase(Locale.ROOT) + path.substring(path.indexOf('/')));
+        }
+    }
+
+    /** @return null if this isn't the key of a layer */
+    public static MobLayer mobLayer(Identifier key) {
+        String path = key.getPath();
+        if (!path.startsWith(LAYER) && !path.startsWith(BABY_LAYER) || path.indexOf('/') < 0) return null;
+        String name = path.substring((path.startsWith(LAYER) ? LAYER : BABY_LAYER).length(), path.indexOf('/'));
+        for (MobLayer layer : MobLayer.values()) if (layer.name().toLowerCase(Locale.ROOT).equals(name)) return layer;
+        return null;
+    }
+
+    public static boolean isMobLayer(Identifier key) { return mobLayer(key) != null; }
+
+    /** The key of the mob that a layer belongs to. */
+    public static Identifier bodyOf(Identifier layer) {
+        return layer.withPath(path -> (isBabyKey(layer) ? BABY : MOB) + path.substring(path.indexOf('/') + 1));
+    }
+
+    /** What this mob wears right now. Sheep lose their wool, for example. */
+    public static List<MobLayer> layersOf(Entity entity) {
+        return switch (entity) {
+            case Sheep sheep when !sheep.isSheared() -> List.of(MobLayer.WOOL);
+            case TropicalFish fish -> List.of(fish.getPattern().base() == TropicalFish.Base.SMALL ? MobLayer.SMALL_PATTERN : MobLayer.LARGE_PATTERN);
+            case Horse horse when horse.getMarkings() != Markings.NONE -> List.of(MobLayer.MARKINGS);
+            case Wolf wolf when wolf.isTame() -> List.of(MobLayer.COLLAR);
+            case Cat cat when cat.isTame() -> List.of(MobLayer.COLLAR);
+            case Entity e when e.getType() == EntityTypes.SLIME -> List.of(MobLayer.OUTSIDE);
+            case Entity e when e.getType() == EntityTypes.DROWNED || e.getType() == EntityTypes.STRAY || e.getType() == EntityTypes.BOGGED -> List.of(MobLayer.CLOTHES);
+            case Mob mob when mob.getType() == EntityTypes.FROSTBITE && !mob.isBaby() -> List.of(MobLayer.CLOTHES);
+            default -> List.of();
+        };
     }
 
     public static EntityType<?> mobType(Identifier key) {
-        String path = key.getPath().substring((isBabyKey(key) ? BABY : MOB).length());
+        String path = key.getPath().substring(key.getPath().indexOf('/') + 1);
         return BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.fromNamespaceAndPath(key.getNamespace(), path));
     }
 
@@ -288,7 +348,9 @@ public final class PaintKeys {
         }
         if (isMobKey(key)) {
             Component name = mobType(key).getDescription();
-            return isBabyKey(key) ? Component.literal("Baby ").append(name) : name;
+            if (isBabyKey(key)) name = Component.literal("Baby ").append(name);
+            MobLayer layer = mobLayer(key);
+            return layer == null ? name : Component.empty().append(name).append(" " + layer.label);
         }
         if (isItemKey(key)) {
             Identifier itemId = Identifier.fromNamespaceAndPath(key.getNamespace(), key.getPath().substring(5));

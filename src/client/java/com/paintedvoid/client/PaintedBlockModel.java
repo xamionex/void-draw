@@ -145,9 +145,10 @@ public final class PaintedBlockModel implements BlockStateModel {
         }
     }
 
-    /** Puts every quad in the "solid" layer, keeping everything else (shading etc). */
+    /** Puts every quad in the "solid" layer, keeping the shading, but not the colors of the biome. */
     private static final QuadTransform SOLID = q -> {
         q.chunkLayer(ChunkSectionLayer.SOLID);
+        q.tintIndex(-1);
         return true;
     };
 

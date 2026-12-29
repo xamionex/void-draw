@@ -1,6 +1,7 @@
 package com.paintedvoid.client.mixin;
 
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.paintedvoid.client.LookUniforms;
 import com.paintedvoid.client.MobRender;
 import com.paintedvoid.client.SkyFrame;
 import net.minecraft.client.renderer.SubmitNodeCollection;
@@ -19,11 +20,11 @@ public abstract class PreparedFrameMixin implements SkyFrame {
 
     @Shadow protected abstract void executePhase(FeatureRenderPhase<?> phase, FeatureFrameContext context, RenderPass renderPass);
 
-    /** They're drawn once more at their normal time, but that doesn't change anything. */
+    /** At this time they only block the view. They're drawn once more at their normal time, which gives them their look where nothing is in front of them. */
     @Override
     public void paintedvoid$drawSkyMobs(RenderPass renderPass) {
         if (context == null || submitNodeStorage == null) return;
         SubmitNodeCollection mobs = submitNodeStorage.getSubmitsPerOrder().get(MobRender.SKY_ORDER);
-        if (mobs != null) executePhase(mobs.solid, context, renderPass);
+        if (mobs != null) LookUniforms.withOnlySky(renderPass, () -> executePhase(mobs.solid, context, renderPass));
     }
 }

@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.paintedvoid.PaintKeys;
 import com.paintedvoid.PaintOption;
 import com.paintedvoid.client.ClientOptions;
+import com.paintedvoid.client.LookTypes;
 import com.paintedvoid.client.ShapeTextures;
 import net.minecraft.client.model.object.equipment.ShieldModel;
 import net.minecraft.client.renderer.Sheets;
@@ -22,7 +23,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Shields are invisible until painted, then drawn in their real 3D shape with the painting. */
+/** Shields have the look of unpainted items until painted, then they are drawn in their real 3D shape with the painting. */
 @Mixin(ShieldSpecialRenderer.class)
 public class ShieldSpecialRendererMixin {
     @Shadow @Final private SpriteGetter sprites;
@@ -35,7 +36,10 @@ public class ShieldSpecialRendererMixin {
         Identifier tex = ShapeTextures.full(PaintKeys.SHIELD);
         if (tex == null && !ClientOptions.is(PaintOption.HIDE_UNPAINTED_BLOCKS)) return;
         ci.cancel();
-        if (tex == null) return;
+        if (tex == null) {
+            collector.submitModel(model, Unit.INSTANCE, poseStack, LookTypes.shield(), light, overlay, outlineColor);
+            return;
+        }
         collector.submitModel(model, Unit.INSTANCE, poseStack, RenderTypes.entityCutout(tex), light, overlay, outlineColor);
         if (glint) {
             // drawn separately, like on shields with banner patterns

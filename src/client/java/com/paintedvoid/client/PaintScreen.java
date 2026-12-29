@@ -3,6 +3,7 @@ package com.paintedvoid.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.paintedvoid.PaintKeys;
 import com.paintedvoid.PaintOption;
+import com.paintedvoid.PaintedVoid;
 import com.paintedvoid.net.Payloads;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
@@ -90,6 +91,15 @@ public class PaintScreen extends Screen {
     private record Selection(int x1, int y1, int x2, int y2, ShapeModel.Face side) {}
 
     private final Identifier key;
+    /** 1, 2 or 3 for a look of the player, 0 for a painting. */
+    private int custom;
+    /** What the mob consists of, or null for anything else. */
+    private final MobShape.Result mob;
+    /** What the mob wears that doesn't show next to everything else, so that what's below it can be painted. */
+    private final boolean[] hidden;
+    private final List<Button> wornButtons = new ArrayList<>();
+    /** Where it goes back to, or null for the game. */
+    private Screen parent;
     private final int faces;
     /** What's painted straight onto its 3D shape instead of a flat canvas. Blocks with several faces can switch between both. */
     private ShapeModel shape;
@@ -162,18 +172,31 @@ public class PaintScreen extends Screen {
     private EditBox hexField;
     private boolean updatingHex;
 
+    /** Draws a look for unpainted things (see Look) instead of a painting. The server has nothing to do with it. */
+    PaintScreen(int custom, Screen parent) {
+        this(Identifier.fromNamespaceAndPath(PaintedVoid.MOD_ID, "item/custom_" + custom), null);
+        this.custom = custom;
+        this.parent = parent;
+        System.arraycopy(CustomLooks.get(custom), 0, pixels, 0, pixels.length);
+    }
+
     /** @param mob the shape of the mob to paint, or null for anything else */
     public PaintScreen(Identifier key, MobShape.Result mob) {
         super(Component.literal("Paint"));
         this.key = key;
         this.block = PaintKeys.faces(key) == 6 ? BlockShape.of(key) : null;
+        this.mob = mob;
+        this.hidden = new boolean[mob == null ? 0 : mob.model().pieces.length];
+        // plain mobs of the same kind don't have these, so their body has to be painted below them
+        if (mob != null) for (int i = 1; i < mob.parts().size(); i++) hidden[hidden.length - mob.parts().size() + i] = PaintKeys.mobLayer(mob.parts().get(i).key()).isFlat();
         this.shape = mob != null ? mob.model() : isSolid() ? block.model : ShapeModel.of(key);
         this.faces = shape != null ? 1 : PaintKeys.faces(key);
         this.flat = block != null && block.kind == BlockShape.Kind.FLAT;
         this.tabbed = faces > 1 && !flat;
         this.pixels = new int[shape != null ? shape.texW * shape.texH : PaintKeys.pixels(key)];
         // re-painting something that's already painted: start from the painting it has now
-        int[] painted = ClientPaints.get(key);
+        if (mob != null) mob.load(pixels);
+        int[] painted = mob != null ? null : ClientPaints.get(key);
         if (painted != null && isSolid()) painted = PaintKeys.toImage(key, painted);
         if (painted != null && painted.length == pixels.length) System.arraycopy(painted, 0, pixels, 0, pixels.length);
         if (painted == null && PaintKeys.isArmorPiece(key)) startFromSet();
@@ -419,6 +442,19 @@ public class PaintScreen extends Screen {
             }
         }
 
+        wornButtons.clear();
+        for (int i = 0, y = viewY + 3; i < hidden.length; i++) {
+            if (!mob.isWorn(i)) continue;
+            int pc = i;
+            wornButtons.add(addWidget(Button.builder(Component.empty(), b -> {
+                settle();
+                selection = null;
+                hidden[pc] = !hidden[pc];
+                refreshButtons();
+            }).bounds(viewX + 3, y, Math.min(80, viewSize - 6), 14).tooltip(Tooltip.create(Component.literal("Shows or hides it here, so that you can paint what's below it"))).build()));
+            y += 16;
+        }
+
         alphaY = hueY + 12;
         extra = liquid ? 12 : 0;
         hexField = new EditBox(font, pickX + 26, hueY + 14 + extra, pickSize - 26, 14, Component.literal("hex"));
@@ -428,13 +464,13 @@ public class PaintScreen extends Screen {
         palY = hueY + 34 + extra;
 
         // versions before 2.4.0 don't know what to do with the last button
-        boolean canPass = ClientPlayNetworking.canSend(Payloads.PassPaint.ID);
+        boolean canPass = custom == 0 && ClientPlayNetworking.canSend(Payloads.PassPaint.ID);
         // in narrow windows this column is cut off, but these have to stay in reach
         int buttonX = Math.min(prevX, Math.max(pickX + 80, width - 102));
         int buttonW = Math.clamp(width - buttonX - 2, 50, canPass ? 134 : 100), half = canPass ? (buttonW - 2) / 2 : buttonW;
         doneBtn = addRenderableWidget(Button.builder(Component.empty(), b -> done())
                 .bounds(buttonX, doneY, half, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Later"), b -> onClose())
+        addRenderableWidget(Button.builder(Component.literal(custom == 0 ? "Later" : "Cancel"), b -> onClose())
                 .bounds(buttonX + buttonW - half, canPass ? doneY : doneY + 22, half, 20).build());
         if (canPass) addRenderableWidget(Button.builder(Component.literal("Let someone else do this"), b -> pass())
                 .bounds(buttonX, doneY + 22, buttonW, 20).tooltip(Tooltip.create(Component.literal("You can't paint this for 2 minutes"))).build());
@@ -560,10 +596,15 @@ public class PaintScreen extends Screen {
         traceBtn.setMessage(Component.literal("Trace: " + (trace ? "ON" : "off")));
         if (otherSideBtn != null) otherSideBtn.setMessage(Component.literal("Other side: " + (showsPreview() ? "on" : "off")));
         originalBtn.setMessage(Component.literal("Original: " + (showsOriginal() ? "on" : "off")));
-        fillBtn.setMessage(Component.literal(shape != null && !in3d() ? (piece < 0 ? "Fill all" : "Fill " + shape.pieces[piece])
+        fillBtn.setMessage(Component.literal(shape != null && !in3d() ? (piece < 0 ? isAnythingHidden() ? "Fill shown" : "Fill all" : "Fill " + shape.pieces[piece])
                 : tabbed && !allFaces() ? (linkedCount() > 1 ? "Fill faces" : "Fill face") : "Fill all"));
         if (allBtn != null) {
             allBtn.setMessage(allFaces() ? Component.literal("All faces: ON").withStyle(ChatFormatting.GREEN) : Component.literal("All faces: off"));
+        }
+        for (int i = 0; i < wornButtons.size(); i++) {
+            int pc = hidden.length - wornButtons.size() + i;
+            wornButtons.get(i).setVisible(piece < 0);
+            wornButtons.get(i).setMessage(Component.literal(shape.pieces[pc] + ": " + (hidden[pc] ? "off" : "ON")));
         }
         if (viewBtn != null) viewBtn.setMessage(Component.literal("3D view: " + (in3d() ? "ON" : "off")));
         doneBtn.setMessage(Component.literal("Done"));
@@ -760,7 +801,7 @@ public class PaintScreen extends Screen {
         pushUndo();
         Stroke all = new Stroke(pixels, imageWidth(), brushColor(), Tool.FILL.variation, mirror && shape == null);
         all.on(shape != null && !in3d() ? new Match.Area(0, 0, shape.texW, shape.texH) : canvasArea());
-        all.everything(shape != null && !in3d() ? shape.used(piece) : null);
+        all.everything(shape != null && !in3d() ? shape.used(this::shows) : null);
         syncAll();
     }
 
@@ -1039,7 +1080,14 @@ public class PaintScreen extends Screen {
     private void done() {
         if (!isGoodEnough()) return;
         submitted = true;
-        ClientPlayNetworking.send(new Payloads.SubmitPaint(key, shape != null && !in3d() ? shape.texW : 0, isSolid() ? PaintKeys.fromImage(key, pixels) : pixels.clone()));
+        if (custom > 0) CustomLooks.set(custom, pixels);
+        else if (mob != null) {
+            // the body comes last, because it's what finishes the painting
+            for (MobShape.Part part : mob.parts().reversed()) {
+                int[] px = mob.cut(pixels, part);
+                ClientPlayNetworking.send(part.key().equals(key) ? new Payloads.SubmitPaint(key, part.width(), px) : new Payloads.SubmitLayer(part.key(), part.width(), px));
+            }
+        } else ClientPlayNetworking.send(new Payloads.SubmitPaint(key, shape != null && !in3d() ? shape.texW : 0, isSolid() ? PaintKeys.fromImage(key, pixels) : pixels.clone()));
         onClose();
     }
 
@@ -1050,8 +1098,14 @@ public class PaintScreen extends Screen {
     }
 
     @Override
+    public void onClose() {
+        if (custom > 0) minecraft.gui.setScreen(parent);
+        else super.onClose();
+    }
+
+    @Override
     public void removed() {
-        if (!submitted) {
+        if (!submitted && custom == 0) {
             submitted = true;
             if (ClientPlayNetworking.canSend(Payloads.CancelPaint.ID)) ClientPlayNetworking.send(new Payloads.CancelPaint(key, false));
         }
@@ -1136,7 +1190,12 @@ public class PaintScreen extends Screen {
     }
 
     private boolean shows(ShapeModel.Face f) {
-        return piece < 0 || f.piece == piece;
+        return piece < 0 ? hidden.length == 0 || !hidden[f.piece] : f.piece == piece;
+    }
+
+    private boolean isAnythingHidden() {
+        for (boolean b : hidden) if (b) return true;
+        return false;
     }
 
     /** Centre and radius of what's shown, so it fills the view whichever way it's turned. */
@@ -1681,12 +1740,12 @@ public class PaintScreen extends Screen {
         lastMouseX = mouseX;
         lastMouseY = mouseY;
         QuadBatch batch = QuadBatch.start(ctx); // everything apart from the text
-        Component name = PaintKeys.displayName(key);
-        if (PaintKeys.topOf(key) != null && ClientPaints.separateHalves()) name = Component.empty().append(name).append(" (bottom)");
+        Component name = custom > 0 ? Component.translatable("options.paintedvoid.look.custom_" + custom) : PaintKeys.displayName(key);
+        if (custom == 0 && PaintKeys.topOf(key) != null && ClientPaints.separateHalves()) name = Component.empty().append(name).append(" (bottom)");
         ctx.centeredText(font, Component.literal("Paint: ").append(name.copy().withStyle(ChatFormatting.YELLOW)), middle, 8, 0xFFFFFFFF);
         if (floating != null) ctx.centeredText(font, Component.literal(floating.w() + "x" + floating.h() + "  |  Dots or scroll = resize  |  Enter = paste  |  Esc = cancel")
                 .withStyle(ChatFormatting.GREEN), middle, 18, 0xFFFFFFFF);
-        else ctx.centeredText(font, Component.literal("Every " + name.getString() + " in the world will look like this.")
+        else ctx.centeredText(font, Component.literal(custom > 0 ? "Everything unpainted that uses it will look like this. Only you see it." : "Every " + name.getString() + " in the world will look like this.")
                 .withStyle(ChatFormatting.GRAY), middle, 18, 0xFFFFFFFF);
         history.draw(ctx, font, mouseX, mouseY);
         if (roomy) batch.fill(HistoryPanel.SPACE - 3, tabY, HistoryPanel.SPACE - 2, height - 8, 0x60FFFFFF);
@@ -1717,6 +1776,8 @@ public class PaintScreen extends Screen {
             batch.fill(viewX - 2, viewY - 2, viewX + viewSize + 2, viewY + viewSize + 2, 0xFF000000);
             batch.fill(viewX, viewY, viewX + viewSize, viewY + viewSize, 0xFF2A2F3A);
             drawShape(batch, shape, pixels, mainView(), true, mouseX, mouseY);
+            // these are on top of it
+            for (Button b : wornButtons) b.extractRenderState(ctx);
         } else {
         batch.fill(canvasX - 2, canvasY - 2, canvasX + size + 2, canvasY + size + 2, allFaces() || !tabbed ? 0xFF000000 : 0xFF3A3A00);
         for (int y = 0; y < N; y++)
@@ -1892,6 +1953,9 @@ public class PaintScreen extends Screen {
     }
 
     public Identifier testKey() { return key; }
+
+    /** Is this a look of the player, and not a painting that the server asked for? */
+    boolean isCustom() { return custom > 0; }
 
     public boolean isShape() { return shape != null; }
 

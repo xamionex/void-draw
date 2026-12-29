@@ -6,13 +6,20 @@ import net.fabricmc.loader.api.FabricLoader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Properties;
 
 /** What only matters for the player at this computer, in every world. */
 public final class PersonalOptions {
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("paintedvoid.properties");
-    private static final String SHOW_ORIGINAL = "show_original", SHOW_OTHER_SIDE = "show_other_side", SEPARATE_FACES = "separate_faces", VIEW_3D = "view_3d";
-    private static boolean showOriginal = true, showOtherSide, separateFaces = true, view3d = true;
+    private static final String SHOW_ORIGINAL = "show_original", SHOW_OTHER_SIDE = "show_other_side", SEPARATE_FACES = "separate_faces", VIEW_3D = "view_3d", SETUP_DONE = "setup_done";
+    private static boolean showOriginal = true, showOtherSide, separateFaces = true, view3d = true, setupDone;
+
+    private static final Look[] LOOKS = new Look[Look.Kind.values().length];
+
+    static {
+        for (Look.Kind kind : Look.Kind.values()) LOOKS[kind.ordinal()] = kind.byDefault;
+    }
 
     private PersonalOptions() {}
 
@@ -48,7 +55,31 @@ public final class PersonalOptions {
         save();
     }
 
+    /** Has this player seen the setup already? */
+    static boolean isSetUp() { return setupDone; }
+
+    static void finishSetup() {
+        if (setupDone) return;
+        setupDone = true;
+        save();
+    }
+
+    /** What unpainted blocks, mobs or items look like. */
+    public static Look look(Look.Kind kind) { return LOOKS[kind.ordinal()]; }
+
+    static void setLook(Look.Kind kind, Look look) {
+        LOOKS[kind.ordinal()] = look;
+        save();
+    }
+
+    /** Different whenever unpainted items look different. */
+    public static Object itemIdentity() {
+        Look look = look(Look.Kind.ITEM);
+        return look.custom() == 0 ? look : List.of(look, CustomLooks.version());
+    }
+
     static void load() {
+        CustomLooks.load();
         if (!Files.exists(FILE)) return;
         Properties saved = new Properties();
         try (var in = Files.newBufferedReader(FILE)) {
@@ -56,6 +87,8 @@ public final class PersonalOptions {
             showOriginal = Boolean.parseBoolean(saved.getProperty(SHOW_ORIGINAL, "true"));
             showOtherSide = Boolean.parseBoolean(saved.getProperty(SHOW_OTHER_SIDE, "false"));
             separateFaces = Boolean.parseBoolean(saved.getProperty(SEPARATE_FACES, "true"));
+            for (Look.Kind kind : Look.Kind.values()) LOOKS[kind.ordinal()] = Look.byId(saved.getProperty(kind.id(), ""), kind.byDefault);
+            setupDone = Boolean.parseBoolean(saved.getProperty(SETUP_DONE, "false"));
             view3d = Boolean.parseBoolean(saved.getProperty(VIEW_3D, "true"));
         } catch (IOException | IllegalArgumentException e) {
             PaintedVoid.LOGGER.warn("Could not read {}", FILE, e);
@@ -67,7 +100,9 @@ public final class PersonalOptions {
         saved.setProperty(SHOW_ORIGINAL, String.valueOf(showOriginal));
         saved.setProperty(SHOW_OTHER_SIDE, String.valueOf(showOtherSide));
         saved.setProperty(SEPARATE_FACES, String.valueOf(separateFaces));
+        saved.setProperty(SETUP_DONE, String.valueOf(setupDone));
         saved.setProperty(VIEW_3D, String.valueOf(view3d));
+        for (Look.Kind kind : Look.Kind.values()) saved.setProperty(kind.id(), look(kind).id());
         try {
             Files.createDirectories(FILE.getParent());
             try (var out = Files.newBufferedWriter(FILE)) {
