@@ -212,7 +212,7 @@ On a server, copy the `paintedvoid` folder of the other world into the folder of
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1** or 26.4.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-paint-2.9.0+26.4.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-paint-2.9.0+26.4.1.jar`** from the [latest release](https://github.com/xamionex/void-paint/releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for your version of Minecraft
 3. Start Minecraft with the **Fabric** profile.  
    The setup opens once on the title screen.  
