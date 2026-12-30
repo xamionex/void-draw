@@ -1,10 +1,13 @@
 # Void Paint
 
 A Fabric mod for **Minecraft 26.4 and 26.4.1**.  
+It's written by AI.  
 The world starts out empty, and you and your friends paint it back in.
 
-This is a port of [xuemetic/void-draw](https://github.com/xuemetic/void-draw), which is for Minecraft 1.21.5.  
-Up to version 2.8.1, this port was called Void Draw too.
+It goes together with [Void Record](https://github.com/xamionex/void-record), where you make the sounds of the world.  
+You can use both at once or just one of them.
+
+This is a port of [xuemetic/void-draw](https://github.com/xuemetic/void-draw), which is for Minecraft 1.21.5.
 
 ![Painting the Dirt block, with earlier faces on the left](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/painting-dirt.png)
 
