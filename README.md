@@ -1,8 +1,8 @@
-# Void Draw
+# Void Paint
 
 A Minecraft mod (Fabric, **Minecraft 26.4.1**) where the world starts out empty and you and your friends paint it back in.
 
-This is a port of [xuemetic/void-draw](https://github.com/xuemetic/void-draw), which is for Minecraft 1.21.5.
+This is a port of [xuemetic/void-draw](https://github.com/xuemetic/void-draw), which is for Minecraft 1.21.5. Up to version 2.8.1, this port was called Void Draw too.
 
 ![Painting the Dirt block, with earlier faces on the left](screenshots/painting-dirt.png)
 
@@ -45,7 +45,7 @@ Below the preview you see how it normally looks, turned the same way. Right-clic
 
 ## Options
 
-Open the pause menu and click **Void Draw...**, or use the settings button in [Mod Menu](https://modrinth.com/mod/modmenu).
+Open the pause menu and click **Void Paint...**, or use the settings button in [Mod Menu](https://modrinth.com/mod/modmenu).
 
 These are only for you:
 
@@ -82,7 +82,7 @@ The host can bring over the paintings of another world: open the options, click 
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-draw-2.8.0+26.4.1.jar`** from the [latest release](../../releases/latest)
+   - **`void-paint-2.8.2+26.4.1.jar`** from the [latest release](../../releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
 3. Start Minecraft with the **Fabric 26.4.1** profile. The setup opens on the title screen once. The program argument `--skip-onboarding` turns it off.
 

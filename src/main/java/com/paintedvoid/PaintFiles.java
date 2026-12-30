@@ -74,7 +74,7 @@ final class PaintFiles {
             return new Painting(px, 0, "");
         }
         // e.g. armour painted flat in 1.4.0: it gets painted again, in 3D this time
-        PaintedVoid.LOGGER.info("Void Draw: {} was painted in an older format; it can be painted again", key);
+        PaintedVoid.LOGGER.info("Void Paint: {} was painted in an older format; it can be painted again", key);
         return null;
     }
 

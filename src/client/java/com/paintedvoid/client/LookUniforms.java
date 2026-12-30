@@ -31,8 +31,8 @@ import java.io.IOException;
 public final class LookUniforms {
     private LookUniforms() {}
 
-    private static final String UNIFORM = "VoidDrawLook";
-    static final String SAMPLER = "VoidDrawSheet";
+    private static final String UNIFORM = "VoidPaintLook";
+    static final String SAMPLER = "VoidPaintSheet";
     public static final BindGroupLayout LAYOUT = BindGroupLayout.builder().withUniform(UNIFORM, UniformType.UNIFORM_BUFFER).withUniform(SAMPLER, UniformType.COMBINED_IMAGE_SAMPLER).build();
     private static final int SIZE = new Std140SizeCalculator().putMat4f().putVec4().putVec4().putVec4().putVec4().putIVec4().putMat4f().get();
 
@@ -57,8 +57,8 @@ public final class LookUniforms {
             uploadSheet();
         }
         if (looks == null) {
-            looks = RenderSystem.getDevice().createBuffer(() -> "Void Draw looks", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, SIZE);
-            onlySky = RenderSystem.getDevice().createBuffer(() -> "Void Draw sky", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, SIZE);
+            looks = RenderSystem.getDevice().createBuffer(() -> "Void Paint looks", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, SIZE);
+            onlySky = RenderSystem.getDevice().createBuffer(() -> "Void Paint sky", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, SIZE);
         }
         write(looks, width, height, camera, PersonalOptions.look(Look.Kind.BLOCK), PersonalOptions.look(Look.Kind.ENTITY), PersonalOptions.look(Look.Kind.ITEM));
         write(onlySky, width, height, camera, Look.INVISIBLE, Look.INVISIBLE, Look.INVISIBLE);

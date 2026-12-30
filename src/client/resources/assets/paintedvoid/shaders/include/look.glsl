@@ -1,6 +1,6 @@
 // What unpainted things look like, see Look and LookUniforms.
 
-layout(std140) uniform VoidDrawLook {
+layout(std140) uniform VoidPaintLook {
     mat4 ViewToWorld;
     vec4 SkyTop;
     vec4 SkyHorizon;
@@ -15,7 +15,7 @@ layout(std140) uniform VoidDrawLook {
 };
 
 // All pictures in one, see LookUniforms.
-uniform sampler2D VoidDrawSheet;
+uniform sampler2D VoidPaintSheet;
 
 const int LOOK_INVISIBLE = 0;
 const int LOOK_DAY = 1;
@@ -34,7 +34,7 @@ bool look_is_lit(int look) {
 }
 
 vec4 look_picture(ivec2 origin, int size, vec2 uv) {
-    return texelFetch(VoidDrawSheet, origin + min(ivec2(fract(uv) * float(size)), ivec2(size - 1)), 0);
+    return texelFetch(VoidPaintSheet, origin + min(ivec2(fract(uv) * float(size)), ivec2(size - 1)), 0);
 }
 
 // Takes several samples, so that small pixels in the distance do not flicker.

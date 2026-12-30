@@ -29,7 +29,7 @@ public final class MobRender {
     private MobRender() {}
 
     /** The key of the mob that a render state belongs to. */
-    public static final RenderStateDataKey<Identifier> KEY = RenderStateDataKey.create(() -> "Void Draw key");
+    public static final RenderStateDataKey<Identifier> KEY = RenderStateDataKey.create(() -> "Void Paint key");
     /** Everything with this order is drawn right after the sky (see PreparedFrameMixin). */
     public static final int SKY_ORDER = -10_000;
     /** What the game uses for bodies that are invisible, but not to this player. */

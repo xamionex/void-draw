@@ -189,7 +189,7 @@ public final class IrisLooks implements AutoCloseable {
             Class<?> type = find("samplers.SamplerHeapLayout$Type");
             samplers.getClass().getMethod("register", type, Object.class, boolean.class).invoke(samplers, type.getField("SAMPLER2D").get(null), SHEET_KEY, true);
         } catch (ReflectiveOperationException e) {
-            PaintedVoid.LOGGER.error("Void Draw doesn't work with this version of Iris", e);
+            PaintedVoid.LOGGER.error("Void Paint doesn't work with this version of Iris", e);
         }
     }
 
@@ -204,7 +204,7 @@ public final class IrisLooks implements AutoCloseable {
             Object sheet = binding.getConstructor(Object.class, Supplier.class, Supplier.class, Supplier.class).newInstance(SHEET_KEY, view, state, ours);
             samplers.getClass().getMethod("addDrawTextureSampler", binding, boolean.class, String[].class).invoke(samplers, sheet, false, new String[]{LookUniforms.SAMPLER});
         } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Void Draw doesn't work with this version of Iris", e);
+            throw new IllegalStateException("Void Paint doesn't work with this version of Iris", e);
         }
     }
 }

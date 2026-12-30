@@ -106,7 +106,7 @@ public final class PersonalOptions {
         try {
             Files.createDirectories(FILE.getParent());
             try (var out = Files.newBufferedWriter(FILE)) {
-                saved.store(out, "Void Draw options of this player");
+                saved.store(out, "Void Paint options of this player");
             }
         } catch (IOException e) {
             PaintedVoid.LOGGER.error("Could not save {}", FILE, e);

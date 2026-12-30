@@ -28,7 +28,7 @@ import org.slf4j.LoggerFactory;
 
 public class PaintedVoid implements ModInitializer {
     public static final String MOD_ID = "paintedvoid";
-    public static final Logger LOGGER = LoggerFactory.getLogger("Void Draw");
+    public static final Logger LOGGER = LoggerFactory.getLogger("Void Paint");
 
     private static PaintServer paintServer;
 

@@ -71,7 +71,7 @@ final class LookPreview extends AbstractWidget {
         public Class<Picture> getRenderStateClass() { return Picture.class; }
 
         @Override
-        protected String getTextureLabel() { return "Void Draw preview"; }
+        protected String getTextureLabel() { return "Void Paint preview"; }
 
         @Override
         protected float getTranslateY(int height, int guiScale) { return height / 2f; }

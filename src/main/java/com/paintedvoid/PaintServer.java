@@ -156,7 +156,7 @@ public final class PaintServer {
         try {
             Files.createDirectories(dir);
             try (var out = Files.newBufferedWriter(dir.resolve("options.properties"))) {
-                saved.store(out, "Void Draw options of this world");
+                saved.store(out, "Void Paint options of this world");
             }
         } catch (IOException e) {
             PaintedVoid.LOGGER.error("Could not save the options", e);
@@ -182,7 +182,7 @@ public final class PaintServer {
 
     private void load() {
         PaintFiles.read(dir, PaintFiles.list(dir), new ArrayList<>()).forEach(this::put);
-        PaintedVoid.LOGGER.info("Void Draw: loaded {} paintings", paints.size());
+        PaintedVoid.LOGGER.info("Void Paint: loaded {} paintings", paints.size());
     }
 
     private void put(Identifier key, PaintFiles.Painting p) {

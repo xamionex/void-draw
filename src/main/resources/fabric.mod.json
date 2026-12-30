@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "paintedvoid",
   "version": "${version}",
-  "name": "Void Draw",
+  "name": "Void Paint",
   "description": "The world starts as an invisible void. Break a block (or pick up an item) and you get to paint its texture - for everyone.",
   "authors": ["You & friends"],
   "license": "MIT",

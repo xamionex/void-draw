@@ -62,7 +62,7 @@ public class PaintedVoidClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         PersonalOptions.load();
-        KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(PaintedVoid.MOD_ID, "void_draw"));
+        KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(PaintedVoid.MOD_ID, "void_paint"));
         repaintKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.paintedvoid.repaint", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, category),
                 KeyMappingContext.IN_GAME);
