@@ -33,8 +33,15 @@ Flowers and crops always have a single flat canvas.
 
 The buttons above the canvas choose which faces of a block you paint together.  
 Click one to select only that face, or Shift-click to select several.  
-You can also click the faces on the block itself.  
-In 3D, you can paint on a face that isn't selected as well, and then only that one changes.
+You can also Shift-click the faces on the block itself.  
+Whatever you paint goes on all the selected faces, on top of what's already there.
+
+Faces that aren't selected are protected.  
+If you want to draw on every face, but each one on its own, click Deselect.  
+There's also an option that lets you draw on the other faces all the time.
+
+The main face has a blue outline, and the others you selected have a green one.  
+To make them look the same, click Copy from blue to selected.
 
 Doors and tall plants like sunflowers have separate paintings for their top and bottom.  
 When you wear armour, the helmet, chestplate, leggings and boots each have their own too.  
@@ -46,19 +53,25 @@ You paint these together with the mob, and you can pick them above the canvas as
 While all parts are shown, a button in the corner hides the outer ones, so you can get to the sheep below its wool.  
 White sheep look exactly like you painted them, and dyed ones add their color to it.
 
-With the 2nd view button below a 3D shape, you see the shape twice and can paint on both.  
-Each view has its own angle and zoom, and its own buttons for hiding parts, so you can have the sheep with its wool in one and without it in the other.
+With the 2nd view button below the canvas or 3D shape, you get another view and can paint in both.  
+Items and liquids have it too, so you can zoom in on one and still see the whole picture in the other.  
+The game remembers it separately for them.  
+Each view has its own angle and zoom, and its own buttons for hiding parts, so you can have the sheep with its wool in one and without it in the other.  
+Blocks can also be flat in one view and 3D in the other, because the 3D button next to it is only for the 2nd view.
 
 ![Painting a sheep in two views, one with its wool and one without](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/painting-wool.png)
 
 ## Tools
+
+To turn a 3D shape, drag with the right mouse button or use the arrow keys.  
+Strokes can start next to it, so you can move the mouse onto it while you hold the button.
 
 Scroll to change the size of your brush, and hold **Ctrl** while scrolling to zoom in, up to 800%.  
 Zooming works on the canvas and the 3D shape, and also on the preview, the other side and the original.  
 You can drag a zoomed view around with the middle mouse button, and **Ctrl+0** takes it back to normal.  
 If you zoom more often than you change the brush, there's an option that swaps the two.
 
-To pick a color, right-click or middle-click a pixel.
+To pick a color, right-click or middle-click a pixel without dragging.
 
 ### Colors
 
@@ -110,13 +123,25 @@ Press **Enter** or click next to it when you're happy with it, or **Esc** to get
 ### Effects
 
 New Effect on the right adds an effect to what you're editing, or only to the selected area.  
-There are 17 of them, including Hue Shift, Invert, Tint, Noise, Blur, Bevel and Move.  
+There are 18 of them, including Mirror, Hue Shift, Invert, Tint, Noise, Blur, Bevel and Move.  
 If you add several, they work one after the other.  
 They stay separate from what you painted, so you can still change or delete them later, even after you paint over them.  
 That also works when you or someone else paints the same thing again another day.  
 The list shows the ones on the side you're editing.
 
 ![A chest with an effect](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/effects.png)
+
+Mirror doesn't change what's already there.  
+It shows a line, and while it's in the list, whatever you paint on one side of the line goes on the other side too.  
+Drag the dots at its ends to move the line and to choose where it starts and stops.  
+Add more of them to draw like in a kaleidoscope.  
+On blocks, the same line is on every face.  
+If you turn off **Mirror on all faces** in the list, there's only one line, and you can drag one of its dots onto another face to move it there.  
+On the flat canvas, drag the dot onto the button of the other face.  
+With **Always on current face**, it moves to the face with the blue outline whenever you select another one.  
+You can also press **M** to add one or take it away again.
+
+![A pattern with four mirrors](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/mirror.png)
 
 ### History and original
 
@@ -163,11 +188,13 @@ These are only for you:
 - **Scroll Is Zoom, Ctrl+Scroll Is Size** (off): scroll to zoom, and hold Ctrl to change the size of the brush.
 - **Show Original** (on): shows the normal look of what you paint below the preview.
 - **Show Other Side** (off): also shows mobs, armour and other 3D shapes from the other side.
-- **Show 2nd View** (off): shows 3D shapes twice, and you can paint on both.
+- **Show 2nd View** (off): shows blocks and other 3D shapes twice, and you can paint on both.
+- **Show 2nd View for Items and Liquids** (off): the same for everything that only has a flat canvas.
 - **Paint Blocks in 3D** (on): blocks are painted on their 3D shape instead of a flat canvas.  
   There's a button for it in the painter too.
 - **Deselect Top/Front When It's Different** (on): if the top, bottom or front of a block looks different from its sides, the painter starts with only the sides selected.  
   You can paint the others separately then.
+- **Can Draw Only on Selected Faces** (on): protects the faces of a block that aren't selected.
 
 ![Unpainted blocks as a checkerboard, mobs as an end portal, and items and armour as a world border](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/looks.png)
 
@@ -212,7 +239,7 @@ On a server, copy the `paintedvoid` folder of the other world into the folder of
 
 1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1** or 26.4.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-paint-2.9.0+26.4.1.jar`** from the [latest release](https://github.com/xamionex/void-paint/releases/latest)
+   - **`void-paint-3.0.0+26.4.1.jar`** from the [latest release](https://github.com/xamionex/void-paint/releases/latest)
    - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for your version of Minecraft
 3. Start Minecraft with the **Fabric** profile.  
    The setup opens once on the title screen.  

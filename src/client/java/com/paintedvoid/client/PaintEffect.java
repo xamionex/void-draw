@@ -45,6 +45,9 @@ record PaintEffect(Kind kind, List<Integer> values) {
 
     /** In the order of the menu. */
     enum Kind {
+        /** Only changes what's painted while it's there, see Mirror. The ends of its line count in half pixels from the corner of the area. */
+        MIRROR("Mirror", "What you paint on one side of its line goes on the other side too. Drag the dots at its ends to move it, or add several for a kaleidoscope.",
+                (image, x, y, p, v) -> p, end("X1"), end("Y1"), end("X2"), end("Y2")),
         HUE("Hue Shift", "Turns every color into another one", (image, x, y, p, v) -> {
             float[] hsb = hsb(p);
             return p & 0xFF000000 | Color.HSBtoRGB(hsb[0] + v[0] / 360f, hsb[1], hsb[2]) & 0xFFFFFF;
@@ -95,6 +98,8 @@ record PaintEffect(Kind kind, List<Integer> values) {
         FLIP_X("Flip Sideways", "Swaps left and right", true, (image, x, y, p, v) -> image.at(image.area.x1() + image.area.x2() - 1 - x, y)),
         FLIP_Y("Flip Upside Down", "Swaps top and bottom", true, (image, x, y, p, v) -> image.at(x, image.area.y1() + image.area.y2() - 1 - y));
 
+        private static Setting end(String name) { return new Setting(name, 0, 4096, 0, ""); }
+
         final String title, description;
         final List<Setting> settings;
         /** Does it move pixels? Others leave the clear ones alone. */
@@ -122,6 +127,7 @@ record PaintEffect(Kind kind, List<Integer> values) {
 
     /** @param areas the parts of the image that it goes on, each on its own */
     void apply(int[] pixels, int width, List<Match.Area> areas) {
+        if (kind == Kind.MIRROR) return;
         int[] before = pixels.clone(), v = values.stream().mapToInt(i -> i).toArray();
         for (Match.Area area : areas) {
             Image image = new Image(before, width, area);

@@ -1,6 +1,7 @@
 package com.paintedvoid.client;
 
 import com.paintedvoid.client.style.Styles;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -26,6 +27,12 @@ final class EffectsPanel {
         void add(PaintEffect effect);
         void change(int index, PaintEffect effect);
         void delete(int index);
+        /** Is this mirror on all faces, or only on one of them? Null for anything else, and where there's only one. */
+        Boolean isOnAllFaces(int index);
+        void setOnAllFaces(int index, boolean value);
+        /** Do mirrors on only one face move to the main one? */
+        boolean followsFace();
+        void setFollowsFace(boolean value);
     }
 
     static final int WIDTH = 148;
@@ -34,7 +41,10 @@ final class EffectsPanel {
     private static final int SLIDER = 17, TITLE = 13, BUTTON = 16, MAX = 16;
 
     private final List<PaintEffect> effects = new ArrayList<>();
+    /** See Painting.isOnAllFaces. */
+    private final List<Boolean> onAllFaces = new ArrayList<>();
     private final Painting painting;
+    private boolean follows;
     private int selected = -1;
     private boolean picking;
     private double scroll;
@@ -64,13 +74,24 @@ final class EffectsPanel {
 
     /** Other sides have other effects, and undo can change them too. */
     void update() {
-        List<PaintEffect> now = painting.effects();
-        if (now.equals(effects)) return;
-        effects.clear();
-        effects.addAll(now);
+        if (!read()) return;
         selected = Math.min(selected < 0 ? effects.size() : selected, effects.size() - 1);
         fill();
         if (rows != null) rows.setScrollAmount(rows.scrollAmount());
+    }
+
+    /** @return whether anything is different */
+    private boolean read() {
+        List<PaintEffect> now = painting.effects();
+        List<Boolean> all = new ArrayList<>();
+        for (int i = 0; i < now.size(); i++) all.add(painting.isOnAllFaces(i));
+        if (now.equals(effects) && all.equals(onAllFaces) && follows == painting.followsFace()) return false;
+        follows = painting.followsFace();
+        effects.clear();
+        effects.addAll(now);
+        onAllFaces.clear();
+        onAllFaces.addAll(all);
+        return true;
     }
 
     boolean contains(double mx, double my) { return rows != null && rows.isMouseOver(mx, my); }
@@ -100,8 +121,7 @@ final class EffectsPanel {
     private void add(PaintEffect.Kind kind) {
         painting.add(PaintEffect.of(kind));
         picking = false;
-        effects.clear();
-        effects.addAll(painting.effects());
+        read();
         selected = effects.size() - 1;
         fill();
         if (rows != null) rows.setScrollAmount(rows.maxScrollAmount());
@@ -109,7 +129,7 @@ final class EffectsPanel {
 
     private void delete() {
         painting.delete(selected);
-        effects.remove(selected);
+        read();
         // the next one, so that several can be deleted in a row
         selected = Math.min(selected, effects.size() - 1);
         fill();
@@ -167,7 +187,15 @@ final class EffectsPanel {
         Row(int index) {
             this.index = index;
             PaintEffect effect = effects.get(index);
-            for (int i = 0; i < effect.kind().settings.size(); i++) {
+            // the painter has dots for a mirror
+            if (isMirror() && onAllFaces.get(index) != null) {
+                boolean all = onAllFaces.get(index);
+                addSwitch("Mirror on all faces", "All faces", all, all ? "The same line is on every face. Turn this off to have it on only one of them."
+                        : "The line is only on one face. Drag one of its dots onto another face to move it there.", () -> painting.setOnAllFaces(index, !all));
+                if (!all) addSwitch("Always on current face", "Current face", follows, "The mirror moves to the face with the blue outline whenever you select another one. If none is selected, it moves to the one you paint on.",
+                        () -> painting.setFollowsFace(!follows));
+            }
+            for (int i = 0; i < effect.kind().settings.size() && !isMirror(); i++) {
                 int setting = i;
                 widgets.add(new SettingSlider(rows.getRowWidth() - 8, effect.kind().settings.get(i), effect.values().get(i), value -> {
                     effects.set(index, effects.get(index).with(setting, value));
@@ -176,9 +204,21 @@ final class EffectsPanel {
             }
         }
 
+        private void addSwitch(String name, String shortName, boolean on, String help, Runnable change) {
+            int width = rows.getRowWidth() - 8;
+            Font font = Minecraft.getInstance().font;
+            String state = on ? ": ON" : ": off";
+            // without room for the state, it's green while it's on
+            Component text = font.width(name + state) + 6 <= width ? Component.literal(name + state)
+                    : Component.literal(font.width(name) + 6 <= width ? name : shortName).withStyle(on ? ChatFormatting.GREEN : ChatFormatting.WHITE);
+            widgets.add(Button.builder(text, b -> change.run()).size(width, 16).tooltip(Tooltip.create(Component.literal(help))).build());
+        }
+
         private boolean isKind() { return index < 0; }
 
-        int height() { return isKind() ? SLIDER : TITLE + widgets.size() * SLIDER + 4; }
+        private boolean isMirror() { return !isKind() && effects.get(index).kind() == PaintEffect.Kind.MIRROR; }
+
+        int height() { return isKind() ? SLIDER : TITLE + (isMirror() ? 10 : 0) + widgets.size() * SLIDER + 4; }
 
         @Override
         public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
@@ -194,8 +234,9 @@ final class EffectsPanel {
                 ctx.fill(getX(), y, getX() + getWidth(), y + getHeight() - 1, color);
                 ctx.fill(getX() + 1, y + 1, getX() + getWidth() - 1, y + getHeight() - 2, Styles.solid(0xFF20242E));
                 ctx.text(Minecraft.getInstance().font, Component.literal(index + 1 + ". " + effects.get(index).kind().title), getX() + 4, y + 3, index == selected ? 0xFFFFFF55 : 0xFFFFFFFF);
+                if (isMirror()) ctx.text(Minecraft.getInstance().font, "Drag its dots", getX() + 4, y + TITLE + 1, 0xFFAAAAAA, false);
                 x = getX() + 4;
-                y += TITLE;
+                y += TITLE + (isMirror() ? 11 : 0);
             }
             for (AbstractWidget w : widgets) {
                 w.setPosition(x, y);

@@ -4,6 +4,7 @@ import java.awt.Color;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Random;
+import java.util.function.IntConsumer;
 
 /** Everything a tool paints from pressing the mouse until it's released. */
 final class Stroke {
@@ -16,7 +17,10 @@ final class Stroke {
     private Match.Area area;
     private final int color;
     private final float variation;
-    private final boolean mirror;
+    /** The pixels that mirrors paint together with each one, see Mirror. Null without any. */
+    private final int[][] mirrored;
+    /** How far away the same pixel of each other face is that's painted too. */
+    private int[] copies = {};
     /** The color of each pixel once it's painted, so that it doesn't change while the mouse moves over it. */
     private final int[] ink;
     private final boolean[] inked;
@@ -29,19 +33,20 @@ final class Stroke {
      * @param color 0 to erase
      * @param variation how different the pixels can be from the color, from 0 to 1
      */
-    Stroke(int[] pixels, int width, int color, float variation, boolean mirror) {
+    Stroke(int[] pixels, int width, int color, float variation, int[][] mirrored) {
         this.pixels = pixels;
         this.before = pixels.clone();
         this.width = width;
         this.color = color;
         this.variation = variation;
-        this.mirror = mirror;
+        this.mirrored = mirrored;
         this.ink = new int[pixels.length];
         this.inked = new boolean[pixels.length];
         this.covered = new float[pixels.length];
     }
 
-    void on(Match.Area area) {
+    void on(Match.Area area, int[] copies) {
+        this.copies = copies;
         if (!area.equals(this.area)) lifted = true;
         this.area = area;
     }
@@ -93,12 +98,26 @@ final class Stroke {
 
     /** Everything around this pixel with a similar color. @param spread how different it can be: 0 for the same color only, 1 for anything */
     void fill(int x, int y, float spread) {
-        boolean[] done = new boolean[pixels.length];
-        fill(x, y, spread, done);
-        if (mirror) fill(mirrored(x), y, spread, done);
+        int here = at(x, y);
+        boolean[] filled = new boolean[pixels.length];
+        fill(x, y, spread, filled, this::put);
+        // every face can have other mirrors, but what's similar is decided on the one that was clicked
+        fillMirrored(here, 0, spread, filled.clone());
+        for (int c : copies) fillMirrored(here, c, spread, filled.clone());
     }
 
-    private void fill(int startX, int startY, float spread, boolean[] done) {
+    private void fillMirrored(int start, int copy, float spread, boolean[] done) {
+        for (int m : mirrored(start + copy)) {
+            int mx = (m - copy) % width, my = (m - copy) / width;
+            if (mx >= area.x1() && my >= area.y1() && mx < area.x2() && my < area.y2()) fill(mx, my, spread, done, (i, ink) -> pixels[i + copy] = ink);
+        }
+    }
+
+    private interface Put {
+        void put(int i, int ink);
+    }
+
+    private void fill(int startX, int startY, float spread, boolean[] done, Put to) {
         int target = before[at(startX, startY)];
         Deque<int[]> next = new ArrayDeque<>();
         next.add(new int[]{startX, startY});
@@ -109,7 +128,7 @@ final class Stroke {
             int i = at(x, y);
             if (done[i] || difference(before[i], target) > spread) continue;
             done[i] = true;
-            pixels[i] = ink(x, y);
+            to.put(i, ink(i));
             next.add(new int[]{x + 1, y});
             next.add(new int[]{x - 1, y});
             next.add(new int[]{x, y + 1});
@@ -120,22 +139,35 @@ final class Stroke {
     /** @param used the pixels to paint, or null for the whole area */
     void everything(boolean[] used) {
         for (int y = area.y1(); y < area.y2(); y++)
-            for (int x = area.x1(); x < area.x2(); x++) if (used == null || used[at(x, y)]) pixels[at(x, y)] = ink(x, y);
+            for (int x = area.x1(); x < area.x2(); x++) if (used == null || used[at(x, y)]) put(at(x, y), ink(at(x, y)));
     }
 
     private int at(int x, int y) { return y * width + x; }
 
-    private int mirrored(int x) { return area.x1() + area.x2() - 1 - x; }
+    private int[] mirrored(int i) { return mirrored == null || mirrored[i] == null ? new int[0] : mirrored[i]; }
+
+    /** On all faces. */
+    private void put(int i, int ink) {
+        pixels[i] = ink;
+        for (int c : copies) pixels[i + c] = ink;
+    }
 
     private void paint(int x, int y) {
-        pixels[at(x, y)] = ink(x, y);
-        if (mirror) pixels[at(mirrored(x), y)] = ink(x, y);
+        int i = at(x, y), ink = ink(i);
+        each(i, p -> pixels[p] = ink);
     }
 
     private void blend(int x, int y, float part, float cover) {
-        int ink = ink(x, y);
-        blendPixel(at(x, y), ink, part, cover);
-        if (mirror) blendPixel(at(mirrored(x), y), ink, part, cover);
+        int i = at(x, y), ink = ink(i);
+        each(i, p -> blendPixel(p, ink, part, cover));
+    }
+
+    /** Everything that's painted together with this pixel. The same one on the other faces comes first, and then each face has its own mirrors. */
+    private void each(int i, IntConsumer action) {
+        action.accept(i);
+        for (int c : copies) action.accept(i + c);
+        for (int m : mirrored(i)) action.accept(m);
+        for (int c : copies) for (int m : mirrored(i + c)) action.accept(m);
     }
 
     private void blendPixel(int i, int ink, float part, float cover) {
@@ -144,20 +176,18 @@ final class Stroke {
         pixels[i] = mix(before[i], ink, part * cover);
     }
 
-    /** With a mirror, both sides get the same color. */
-    private int ink(int x, int y) {
-        int i = at(x, y);
+    /** Everything that's painted together gets the same color. */
+    private int ink(int i) {
         if (!inked[i]) {
-            inked[i] = true;
-            ink[i] = vary(color, variation);
-            if (mirror) {
-                int other = at(mirrored(x), y);
-                inked[other] = true;
-                ink[other] = ink[i];
-            }
+            int color = vary(this.color, variation);
+            each(i, p -> {
+                inked[p] = true;
+                ink[p] = color;
+            });
         }
         return ink[i];
     }
+
 
     /** Only liquids can be partly see-through. On anything else a clear pixel stays clear, unless at least half of it is painted. */
     private static int mix(int under, int over, float part) {

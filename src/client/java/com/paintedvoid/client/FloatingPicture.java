@@ -114,14 +114,20 @@ final class FloatingPicture {
         middleY = startY + dot.y * (h() - startH) / 2.0;
     }
 
-    /** @param clear whether pixels can be partly see-through */
-    void draw(int[] pixels, int width, boolean clear) {
+    /**
+     * @param clear whether pixels can be partly see-through
+     * @param copies how far away the same pixel of each other face is that it goes on too
+     */
+    void draw(int[] pixels, int width, boolean clear, int[] copies) {
         System.arraycopy(before, 0, pixels, 0, pixels.length);
         int left = left(), top = top();
         for (int y = Math.max(top, area.y1()); y < Math.min(top + h(), area.y2()); y++)
             for (int x = Math.max(left, area.x1()); x < Math.min(left + w(), area.x2()); x++) {
                 int p = shown.px()[(y - top) * w() + x - left];
-                if (p >>> 24 != 0) pixels[y * width + x] = clear ? p : p | 0xFF000000;
+                if (p >>> 24 == 0) continue;
+                int i = y * width + x;
+                pixels[i] = clear ? p : p | 0xFF000000;
+                for (int c : copies) pixels[i + c] = pixels[i];
             }
     }
 }

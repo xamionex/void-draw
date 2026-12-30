@@ -37,6 +37,11 @@ record PaintLayers(int width, int[] base, List<Layer> layers) {
             for (int f = 0; f < 6; f++) if ((copies >> f & 1) != 0) System.arraycopy(pixels, face * P, pixels, f * P, P);
         }
 
+        /** Is it on this face of a block? */
+        boolean isOn(int face) { return (copies >> face & 1) != 0 || areas.stream().anyMatch(a -> a.y1() / PaintKeys.SIZE == face); }
+
+        boolean isMirror() { return effect.kind() == PaintEffect.Kind.MIRROR; }
+
         /** Every pixel that it can change. */
         private BitSet targets(int width) {
             BitSet all = new BitSet();
@@ -91,11 +96,12 @@ record PaintLayers(int width, int[] base, List<Layer> layers) {
             where.or(top.where);
         }
         // nothing is left of effects that were painted over completely
-        while (!all.isEmpty() && all.getLast() instanceof Effect effect) {
+        for (int i = all.size() - 1; i >= 0 && all.get(i) instanceof Effect effect; i--) {
+            if (effect.isMirror()) continue;
             BitSet left = effect.targets(width);
             left.andNot(where);
             if (!left.isEmpty()) break;
-            all.removeLast();
+            all.remove(i);
         }
         all.add(new Paint(where, now));
         return tidy(all);

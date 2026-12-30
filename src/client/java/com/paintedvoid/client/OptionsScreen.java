@@ -46,6 +46,10 @@ public class OptionsScreen extends OptionsSubScreen {
                 (b, value) -> PersonalOptions.setShowSecondView(value));
         second.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.show_second_view.description")));
         list.addBig(second);
+        CycleButton<Boolean> secondCanvas = CycleButton.onOffBuilder(PersonalOptions.showSecondCanvas()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.show_second_canvas"),
+                (b, value) -> PersonalOptions.setShowSecondCanvas(value));
+        secondCanvas.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.show_second_canvas.description")));
+        list.addBig(secondCanvas);
         CycleButton<Boolean> view3d = CycleButton.onOffBuilder(PersonalOptions.view3d()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.view_3d"),
                 (b, value) -> PersonalOptions.setView3d(value));
         view3d.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.view_3d.description")));
@@ -54,6 +58,10 @@ public class OptionsScreen extends OptionsSubScreen {
                 (b, value) -> PersonalOptions.setSeparateFaces(value));
         separate.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.separate_faces.description")));
         list.addBig(separate);
+        CycleButton<Boolean> onlySelected = CycleButton.onOffBuilder(PersonalOptions.onlySelected()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.only_selected"),
+                (b, value) -> PersonalOptions.setOnlySelected(value));
+        onlySelected.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.only_selected.description")));
+        list.addBig(onlySelected);
 
         boolean inWorld = minecraft.getConnection() != null && ClientPlayNetworking.canSend(Payloads.SetOption.ID);
         boolean editable = inWorld && ClientOptions.editable();

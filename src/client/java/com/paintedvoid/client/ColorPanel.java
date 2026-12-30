@@ -16,7 +16,7 @@ import java.util.function.IntSupplier;
 
 /** The saved colors in the painter, with a menu for each of them. They can be dragged onto each other to swap them. */
 final class ColorPanel {
-    static final int CELL = 13, COLUMNS = 6, WIDTH = COLUMNS * CELL - 1, USUAL_ROWS = 3;
+    static final int CELL = 13, COLUMNS = 6, WIDTH = COLUMNS * CELL - 1;
     private static final int MENU_ROW = 12;
 
     private final IntSupplier color;
@@ -53,12 +53,12 @@ final class ColorPanel {
         shown = true;
         this.x = x;
         this.y = y;
-        rows = Math.clamp(neededRows(), Math.min(USUAL_ROWS, maxRows), maxRows);
+        rows = Math.min(neededRows(), maxRows);
         scrollTo(scroll);
     }
 
     /** There's always room for one more. */
-    private static int neededRows() { return Math.max(USUAL_ROWS, SavedColors.ALL.size() / COLUMNS + 1); }
+    private static int neededRows() { return SavedColors.ALL.size() / COLUMNS + 1; }
 
     ScreenRectangle area() { return new ScreenRectangle(x, y, WIDTH, rows * CELL - 1); }
 
