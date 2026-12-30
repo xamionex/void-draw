@@ -9,11 +9,14 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.paintedvoid.client.style.Styles;
+import com.paintedvoid.client.style.Tutorial;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -53,8 +56,8 @@ public class PaintScreen extends Screen {
     private static final List<Integer> RECENT = new ArrayList<>();
 
     private enum Tool {
-        BRUSH("Brush [B]", "Brush"), SOFT("Soft [O]", "Soft"), SPRAY("Spray [P]", "Spray"), ERASER("Eraser [E]", "Erase"), FILL("Fill [F]", "Fill"),
-        PICKER("Picker [I]", "Pick"), SELECT("Select [S]", "Select");
+        BRUSH("Brush [B]", "Brush"), SOFT("Soft [G]", "Soft"), SPRAY("Spray [R]", "Spray"), ERASER("Eraser [E]", "Erase"), FILL("Fill [F]", "Fill"),
+        PICKER("Picker [Q]", "Pick"), SELECT("Select [S]", "Select");
 
         /** The short one is for two buttons next to each other. */
         final String label, shortLabel;
@@ -97,7 +100,9 @@ public class PaintScreen extends Screen {
     private final MobShape.Result mob;
     /** What the mob wears that doesn't show next to everything else, so that what's below it can be painted. */
     private final boolean[] hidden;
-    private final List<Button> wornButtons = new ArrayList<>();
+    /** The same for the second view. */
+    private final boolean[] hidden2;
+    private final List<Button> wornButtons = new ArrayList<>(), wornButtons2 = new ArrayList<>();
     /** Where it goes back to, or null for the game. */
     private Screen parent;
     private final int faces;
@@ -111,7 +116,11 @@ public class PaintScreen extends Screen {
     private final boolean tabbed;
     private int piece = -1; // shape piece being shown (-1 = all)
     private float sYaw = 25f, sPitch = 12f;
-    private int viewX, viewY, viewSize;
+    /** How the second view is turned. It starts on the other side. */
+    private float sYaw2, sPitch2;
+    private int viewX, viewY, viewSize, secondY;
+    /** Is the mouse in the second view, or was it there more recently than in the first one? Then the tools and keys are for that one. */
+    private boolean inSecond;
     private final List<Button> pieceTabs = new ArrayList<>();
     private final int[] pixels;
     private final int[] reference; // vanilla texture(s) for tracing, may be null
@@ -119,7 +128,9 @@ public class PaintScreen extends Screen {
     private final int[] original;
     /** Null without a normal texture, because then there is nothing to match. */
     private final Match match;
-    private final Deque<int[]> undo = new ArrayDeque<>();
+    private record State(PaintLayers layers, int[] rendered) {}
+
+    private final Deque<State> undo = new ArrayDeque<>();
 
     private Tool tool = Tool.BRUSH;
     private boolean mirror, trace, submitted;
@@ -143,31 +154,54 @@ public class PaintScreen extends Screen {
     private float yaw = -35f, pitch = 28f;
 
     private final HistoryPanel history = new HistoryPanel(e -> copy(new Picture(e.w(), e.h(), e.px())));
-    private final EffectsPanel effects = new EffectsPanel(this::setEffects);
+    private final EffectsPanel effects = new EffectsPanel(new EffectsPanel.Painting() {
+        @Override public List<PaintEffect> effects() { return shownEffects().stream().map(i -> effectAt(i).effect()).toList(); }
+        @Override public boolean canAdd() { return layers.layers().stream().filter(l -> l instanceof PaintLayers.Effect).count() < PaintLayers.MAX_EFFECTS; }
+        @Override public void add(PaintEffect effect) { addEffect(effect); }
+        @Override public void change(int index, PaintEffect effect) { changeEffect(shownEffects().get(index), effect); }
+        @Override public void delete(int index) { deleteEffect(shownEffects().get(index)); }
+    });
+    private final ColorPanel colors = new ColorPanel(() -> color, rgb -> setColor(0xFF000000 | rgb));
+    /** Is there no room for the saved colors? Then a button shows them in place of the palette. */
+    private boolean foldsColors;
+    private static boolean colorsOpen;
+    private Button colorsBtn;
+    private int recentY, savedY;
     /** Is there room for the effects next to everything else? Otherwise they take the place of the preview while they're open. */
     private boolean roomyEffects;
     private static boolean effectsOpen;
-    /** The painting without the effects, or null if there are none, and the parts of it that they're on. */
-    private int[] plain;
-    private List<Match.Area> affected = List.of();
+    /** The painting with effects that can still be changed, and what it looks like. What's painted after that is only in the pixels until takeOver. */
+    private PaintLayers layers;
+    private int[] rendered;
+    /** The effect with a slider that's moving, so that undo takes all of that back at once, or -1. */
+    private int tweaking = -1;
     /** Is there room for the history next to the tools? In narrow windows it takes their place while it's open. */
     private boolean roomy, historyOpen;
 
     // layout
+    /** For the canvas or the 3D shape, the second view of it, the preview or the other side, and the original. */
+    private final Zoom zoom = new Zoom(), zoom2 = new Zoom(), previewZoom = new Zoom(), originalZoom = new Zoom();
+    /** Only the first time, or null. */
+    private Tutorial tutorial;
+    private Button historyBtn, effectsBtn;
+    /** What the middle mouse button is moving. */
+    private ZoomedView moving;
+    /** The part of it that stays under the mouse. */
+    private double movingX, movingY;
     private int middle, cell, canvasX, canvasY, pickX, pickY, pickSize, hueY, palY, prevX, prevY, prevSize, tabY;
     /** The view of the original, and where the preview column ends above the buttons. */
     private int originalY, textY, statusY;
     /** Which matches the host wants. */
     private boolean matchColors, matchOutlines;
     private boolean resizing;
-    private int dragging; // 0 none, 1 canvas, 2 sv, 3 hue, 4 preview, 5 opacity, 6 spin, 7 selection, 8 nothing until the button is released, 9 pasted picture
+    private int dragging; // 0 none, 1 canvas, 2 sv, 3 hue, 4 preview, 5 opacity, 6 spin, 7 selection, 8 nothing until the button is released, 9 pasted picture, 10 moving an enlarged view
     private int alphaY, extra;
     private double pressX, pressY;
     private boolean previewMoved;
 
     private final List<Button> toolButtons = new ArrayList<>();
     private final Button[] tabs = new Button[6];
-    private Button viewBtn, mirrorBtn, traceBtn, originalBtn, otherSideBtn, sizeBtn, doneBtn, allBtn, fillBtn;
+    private Button viewBtn, mirrorBtn, traceBtn, originalBtn, otherSideBtn, secondBtn, sizeBtn, doneBtn, allBtn, fillBtn;
     private Slider spreadSlider, varySlider, coverSlider, amountSlider;
     private EditBox hexField;
     private boolean updatingHex;
@@ -178,6 +212,7 @@ public class PaintScreen extends Screen {
         this.custom = custom;
         this.parent = parent;
         System.arraycopy(CustomLooks.get(custom), 0, pixels, 0, pixels.length);
+        loadEffects(CustomLooks.effects(custom));
     }
 
     /** @param mob the shape of the mob to paint, or null for anything else */
@@ -189,6 +224,7 @@ public class PaintScreen extends Screen {
         this.hidden = new boolean[mob == null ? 0 : mob.model().pieces.length];
         // plain mobs of the same kind don't have these, so their body has to be painted below them
         if (mob != null) for (int i = 1; i < mob.parts().size(); i++) hidden[hidden.length - mob.parts().size() + i] = PaintKeys.mobLayer(mob.parts().get(i).key()).isFlat();
+        this.hidden2 = hidden.clone();
         this.shape = mob != null ? mob.model() : isSolid() ? block.model : ShapeModel.of(key);
         this.faces = shape != null ? 1 : PaintKeys.faces(key);
         this.flat = block != null && block.kind == BlockShape.Kind.FLAT;
@@ -219,7 +255,16 @@ public class PaintScreen extends Screen {
             // flowers are easier to paint on their canvas
             if (tabbed && PersonalOptions.view3d()) shape = ShapeModel.sixFaces(block.model);
         }
+        sYaw2 = sYaw + 180;
+        sPitch2 = sPitch;
         setColorFromHsv();
+        colors.onResize(this::placeColors);
+        loadEffects(PaintLayers.take(key));
+    }
+
+    private void loadEffects(byte[] data) {
+        rendered = pixels.clone();
+        layers = PaintLayers.read(data, imageWidth(), rendered);
     }
 
     /** In worlds from before 2.4.0, the piece looks like the painting of the whole set so far. */
@@ -250,7 +295,7 @@ public class PaintScreen extends Screen {
     /** Turns the block if this face can't be seen. */
     private void turnTo(int f) {
         if (!in3d()) return;
-        View view = mainView();
+        View view = firstView();
         for (ShapeModel.Face side : shape.faces) if (side.vMin() / N == f && facing(view, side)) return;
         if (f < 2) sPitch = f == 0 ? -28 : 28;
         else {
@@ -316,7 +361,9 @@ public class PaintScreen extends Screen {
         boolean shapeTabs = shape != null && shape.pieces.length > 1;
         tabY = 30;
         canvasY = block || shapeTabs ? 50 : 30;
-        cell = Math.max(4, Math.min(14, Math.min((height - canvasY - 8) / N, (width - 316) / N)));
+        // 3D shapes have a button below them, and both views are equally large
+        int space3d = showsSecond() ? (height - canvasY - 28) / 2 : height - canvasY - 25;
+        cell = Math.max(4, Math.min(14, Math.min((shape == null ? height - canvasY - 8 : space3d) / N, (width - 316) / N)));
         int besideHistory = (width - HistoryPanel.SPACE - 316) / N;
         roomy = besideHistory >= Math.min(cell, 10);
         if (roomy) cell = Math.min(cell, besideHistory);
@@ -332,6 +379,7 @@ public class PaintScreen extends Screen {
         viewX = canvasX;
         viewY = canvasY;
         viewSize = canvasW;
+        secondY = canvasY + canvasW + 20;
         pickX = canvasX + canvasW + 10;
         pickY = canvasY;
         pickSize = 76;
@@ -390,6 +438,11 @@ public class PaintScreen extends Screen {
             PersonalOptions.setShowOtherSide(!PersonalOptions.showOtherSide());
             rebuildWidgets();
         }).bounds(prevX, previewY, 100, 14).build());
+        secondBtn = null;
+        if (shape != null) secondBtn = addRenderableWidget(Button.builder(Component.empty(), b -> {
+            PersonalOptions.setShowSecondView(!PersonalOptions.showSecondView());
+            rebuildWidgets();
+        }).bounds(canvasX, canvasY + canvasW + 3, canvasW, 14).tooltip(Tooltip.create(Component.literal("Another view that you can turn, enlarge and paint on"))).build());
         originalBtn = addRenderableWidget(Button.builder(Component.empty(), b -> {
             PersonalOptions.setShowOriginal(!PersonalOptions.showOriginal());
             rebuildWidgets();
@@ -427,7 +480,7 @@ public class PaintScreen extends Screen {
                 for (var child : children()) if (child instanceof AbstractWidget w && w.getX() >= bx && w.getX() < bx + bw) w.setVisible(false);
                 history.show(font, bx, historyY + bh + 2, bh, height - 8, this::addRenderableWidget);
             }
-            addRenderableWidget(Button.builder(Component.literal(historyOpen ? "< Tools" : "History"), b -> toggleHistory())
+            historyBtn = addRenderableWidget(Button.builder(Component.literal(historyOpen ? "< Tools" : "History"), b -> toggleHistory())
                     .bounds(bx, historyY, bw, bh).build());
         }
         if (shapeTabs) {
@@ -442,18 +495,9 @@ public class PaintScreen extends Screen {
             }
         }
 
-        wornButtons.clear();
-        for (int i = 0, y = viewY + 3; i < hidden.length; i++) {
-            if (!mob.isWorn(i)) continue;
-            int pc = i;
-            wornButtons.add(addWidget(Button.builder(Component.empty(), b -> {
-                settle();
-                selection = null;
-                hidden[pc] = !hidden[pc];
-                refreshButtons();
-            }).bounds(viewX + 3, y, Math.min(80, viewSize - 6), 14).tooltip(Tooltip.create(Component.literal("Shows or hides it here, so that you can paint what's below it"))).build()));
-            y += 16;
-        }
+        addWornButtons(wornButtons, hidden, viewY);
+        if (showsSecond()) addWornButtons(wornButtons2, hidden2, secondY);
+        else wornButtons2.clear();
 
         alphaY = hueY + 12;
         extra = liquid ? 12 : 0;
@@ -462,6 +506,12 @@ public class PaintScreen extends Screen {
         hexField.setResponder(this::onHexTyped);
         addRenderableWidget(hexField);
         palY = hueY + 34 + extra;
+        colorsBtn = null;
+        placeColors();
+        if (foldsColors) colorsBtn = addRenderableWidget(Button.builder(Component.literal(colorsOpen ? "< Palette" : "My Colors"), b -> {
+            colorsOpen = !colorsOpen;
+            rebuildWidgets();
+        }).bounds(pickX, palY + 4 * ColorPanel.CELL, ColorPanel.WIDTH, 11).build());
 
         // versions before 2.4.0 don't know what to do with the last button
         boolean canPass = custom == 0 && ClientPlayNetworking.canSend(Payloads.PassPaint.ID);
@@ -478,7 +528,7 @@ public class PaintScreen extends Screen {
         if (roomyEffects) effects.show(width - EffectsPanel.WIDTH - 8, tabY, EffectsPanel.WIDTH, height - 8, this::addRenderableWidget);
         else {
             boolean open = effectsOpen;
-            addRenderableWidget(Button.builder(Component.literal(open ? "< Preview" : "Effects"), b -> {
+            effectsBtn = addRenderableWidget(Button.builder(Component.literal(open ? "< Preview" : "Effects"), b -> {
                 effectsOpen = !open;
                 rebuildWidgets();
             }).bounds(buttonX, tabY, Math.min(buttonW, 100), 14).build());
@@ -490,12 +540,86 @@ public class PaintScreen extends Screen {
         }
         refreshButtons();
         updateHexField();
+        if (tutorial == null && custom == 0 && !SetupScreen.SKIP && !PersonalOptions.isTutorialDone()) tutorial = createTutorial();
+    }
+
+    /** Below the colors that were used last, or in place of the palette if there's not enough room. */
+    private void placeColors() {
+        recentY = palY + 4 * ColorPanel.CELL + 12;
+        savedY = recentY + 2 * ColorPanel.CELL + 12;
+        int room = (height - 14 - savedY) / ColorPanel.CELL;
+        foldsColors = room < 2;
+        colors.hide();
+        if (!foldsColors) colors.show(pickX, savedY, room);
+        else if (colorsOpen) colors.show(pickX, palY, 4);
+    }
+
+    /** Not in low windows, where even the first row would be cut off. */
+    private boolean showsRecent() { return recentY + ColorPanel.CELL - 1 <= height; }
+
+    private boolean showsPalette() { return !foldsColors || !colorsOpen; }
+
+    /** It only has steps for what can be done with this block, item or mob. */
+    private Tutorial createTutorial() {
+        boolean shapeTabs = !pieceTabs.isEmpty();
+        Tutorial t = new Tutorial(this, font, () -> PersonalOptions.setTutorialDone(true));
+        t.add(shape != null ? "shape" : "canvas", () -> new ScreenRectangle(canvasX, canvasY, cell * N, cell * N));
+        t.add("tools", () -> around(toolButtons));
+        t.add("colors", () -> new ScreenRectangle(pickX, pickY, 6 * 13 - 1, palY + 4 * 13 - 1 - pickY));
+        t.add("saved_colors", () -> colorsBtn != null && !colorsOpen ? colorsBtn.getRectangle() : colors.area());
+        t.add(PersonalOptions.scrollZooms() ? "zoom_swapped" : "zoom", () -> new ScreenRectangle(canvasX, canvasY, cell * N, cell * N));
+        if (tabbed) t.add("faces", () -> around(Arrays.asList(tabs)));
+        else if (shapeTabs) t.add("pieces", () -> around(pieceTabs));
+        if (shape != null) t.add("second_view", () -> secondBtn == null ? null : secondBtn.getRectangle());
+        if (reference != null) t.add("original", () -> showsOriginal() ? new ScreenRectangle(prevX, originalY - 17, Math.max(100, prevSize), prevSize + 17) : originalBtn.isVisible() ? originalBtn.getRectangle() : null);
+        t.add("select", () -> toolButtons.get(Tool.SELECT.ordinal()).getRectangle());
+        t.add("history", () -> roomy ? new ScreenRectangle(8, tabY, HistoryPanel.WIDTH, height - 8 - tabY) : historyBtn.getRectangle());
+        t.add("effects", () -> roomyEffects ? new ScreenRectangle(width - EffectsPanel.WIDTH - 8, tabY, EffectsPanel.WIDTH, height - 8 - tabY) : effectsBtn.getRectangle());
+        return t.add("done", () -> new ScreenRectangle(doneBtn.getX(), doneBtn.getY(), Math.clamp(width - doneBtn.getX() - 2, 50, 134), 42));
+    }
+
+    private static ScreenRectangle around(Iterable<? extends AbstractWidget> widgets) {
+        int left = Integer.MAX_VALUE, top = Integer.MAX_VALUE, right = 0, bottom = 0;
+        for (AbstractWidget w : widgets) {
+            left = Math.min(left, w.getX());
+            top = Math.min(top, w.getY());
+            right = Math.max(right, w.getRight());
+            bottom = Math.max(bottom, w.getBottom());
+        }
+        return new ScreenRectangle(left, top, right - left, bottom - top);
+    }
+
+    /** On top of one of the views. */
+    private void addWornButtons(List<Button> buttons, boolean[] hidden, int top) {
+        buttons.clear();
+        for (int i = 0, y = top + 3; i < hidden.length; i++) {
+            if (!mob.isWorn(i)) continue;
+            int pc = i;
+            buttons.add(addWidget(Button.builder(Component.empty(), b -> {
+                settle();
+                selection = null;
+                hidden[pc] = !hidden[pc];
+                refreshButtons();
+            }).bounds(viewX + 3, y, Math.min(80, viewSize - 6), 14).tooltip(Tooltip.create(Component.literal("Shows or hides it here, so that you can paint what's below it"))).build()));
+            y += 16;
+        }
+    }
+
+    private void refreshWornButtons(List<Button> buttons, boolean[] hidden) {
+        for (int i = 0; i < buttons.size(); i++) {
+            int pc = hidden.length - buttons.size() + i;
+            buttons.get(i).setVisible(piece < 0);
+            buttons.get(i).setMessage(Component.literal(shape.pieces[pc] + ": " + (hidden[pc] ? "off" : "ON")));
+        }
     }
 
     private boolean showsColumn() { return roomyEffects || !effectsOpen; }
 
     /** For 3D shapes it's only the other side, because the canvas is a preview already. */
     private boolean showsPreview() { return showsColumn() && (shape == null || PersonalOptions.showOtherSide()); }
+
+    /** Only 3D shapes have a second view. */
+    private boolean showsSecond() { return shape != null && PersonalOptions.showSecondView(); }
 
     private boolean showsOriginal() { return showsColumn() && reference != null && PersonalOptions.showOriginal(); }
 
@@ -601,11 +725,9 @@ public class PaintScreen extends Screen {
         if (allBtn != null) {
             allBtn.setMessage(allFaces() ? Component.literal("All faces: ON").withStyle(ChatFormatting.GREEN) : Component.literal("All faces: off"));
         }
-        for (int i = 0; i < wornButtons.size(); i++) {
-            int pc = hidden.length - wornButtons.size() + i;
-            wornButtons.get(i).setVisible(piece < 0);
-            wornButtons.get(i).setMessage(Component.literal(shape.pieces[pc] + ": " + (hidden[pc] ? "off" : "ON")));
-        }
+        refreshWornButtons(wornButtons, hidden);
+        refreshWornButtons(wornButtons2, hidden2);
+        if (secondBtn != null) secondBtn.setMessage(Component.literal("2nd view: " + (showsSecond() ? "on" : "off")));
         if (viewBtn != null) viewBtn.setMessage(Component.literal("3D view: " + (in3d() ? "ON" : "off")));
         doneBtn.setMessage(Component.literal("Done"));
     }
@@ -750,44 +872,85 @@ public class PaintScreen extends Screen {
 
     private void pushUndo() {
         settle();
-        undo.push(pixels.clone());
+        takeOver();
+        tweaking = -1;
+        undo.push(new State(layers, rendered));
         while (undo.size() > 64) undo.removeLast();
     }
 
     private void undo() {
         endStroke();
         settle();
-        if (!undo.isEmpty()) System.arraycopy(undo.pop(), 0, pixels, 0, pixels.length);
+        tweaking = -1;
+        if (undo.isEmpty()) return;
+        State last = undo.pop();
+        layers = last.layers;
+        rendered = last.rendered;
+        System.arraycopy(rendered, 0, pixels, 0, pixels.length);
     }
 
-    /** They start from the painting without them every time, so that they can still be changed. */
-    private void setEffects(List<PaintEffect> list) {
-        endStroke();
-        if (plain == null) {
-            pushUndo();
-            plain = pixels.clone();
-            affected = editedAreas();
+    /** Pixels can change in many ways. This puts all of that on top of the effects so far. */
+    private void takeOver() {
+        if (Arrays.equals(rendered, pixels)) return;
+        int[] now = pixels.clone();
+        layers = layers.painted(rendered, now);
+        rendered = now;
+    }
+
+    private PaintLayers.Effect effectAt(int layer) { return (PaintLayers.Effect) layers.layers().get(layer); }
+
+    /** Which layers are effects on what's being edited. */
+    private List<Integer> shownEffects() {
+        List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < layers.layers().size(); i++) if (layers.layers().get(i) instanceof PaintLayers.Effect e && isEdited(e)) out.add(i);
+        return out;
+    }
+
+    /** In 3D, a selection can be on a face that isn't one of the chosen ones. -1 without that. */
+    private int selectedFace() {
+        int f = selection == null || !in3d() ? -1 : selection.y1 / N;
+        return f < 0 || linked[f] ? -1 : f;
+    }
+
+    private boolean isEdited(PaintLayers.Effect e) {
+        if (faces > 1) {
+            for (int f = 0; f < 6; f++) if ((linked[f] || f == selectedFace()) && (f == e.face() || (e.copies() >> f & 1) != 0)) return true;
+            return false;
         }
-        System.arraycopy(plain, 0, pixels, 0, pixels.length);
-        for (PaintEffect effect : list) effect.apply(pixels, imageWidth(), affected);
-        syncAll();
-        if (!list.isEmpty()) return;
-        plain = null;
-        undo.pop(); // nothing has changed
+        return shape == null || shape.faces.stream().filter(this::shows).anyMatch(f -> e.areas().stream().anyMatch(a -> a.x1() < f.uMax() && a.x2() > f.uMin() && a.y1() < f.vMax() && a.y2() > f.vMin()));
     }
 
-    /** Nothing that was still changeable can be changed any more. */
-    private void settle() {
-        keepEffects();
-        floating = null;
+    private void addEffect(PaintEffect effect) {
+        endStroke();
+        pushUndo();
+        int copies = 0;
+        int only = selectedFace();
+        if (faces > 1 && only < 0) for (int f = 0; f < 6; f++) if (linked[f] && f != face) copies |= 1 << f;
+        show(layers.with(new PaintLayers.Effect(effect, editedAreas(), only < 0 ? face : only, copies)));
     }
 
-    /** From now on they're a part of the painting. Undo takes all of them back. */
-    private void keepEffects() {
-        if (plain == null) return;
-        plain = null;
-        effects.clear();
+    private void changeEffect(int layer, PaintEffect effect) {
+        endStroke();
+        if (tweaking != layer) pushUndo();
+        tweaking = layer;
+        PaintLayers.Effect old = effectAt(layer);
+        show(layers.with(layer, new PaintLayers.Effect(effect, old.areas(), old.face(), old.copies())));
     }
+
+    private void deleteEffect(int layer) {
+        endStroke();
+        pushUndo();
+        show(layers.without(layer));
+    }
+
+    private void show(PaintLayers changed) {
+        layers = changed;
+        rendered = layers.render();
+        System.arraycopy(rendered, 0, pixels, 0, pixels.length);
+    }
+
+    /** A pasted picture can't be moved any more. */
+    private void settle() { floating = null; }
 
     /** What's selected, or else the face on the canvas or the sides of the shape that show. */
     private List<Match.Area> editedAreas() {
@@ -855,6 +1018,7 @@ public class PaintScreen extends Screen {
         if (start) {
             pushUndo();
             if (tool != Tool.ERASER) remember(color);
+            colors.finishEditing();
             stroke = new Stroke(pixels, imageWidth(), tool == Tool.ERASER ? 0 : brushColor(), tool.variation, mirror);
         }
         if (stroke == null) return;
@@ -862,10 +1026,10 @@ public class PaintScreen extends Screen {
         int brush = f == null ? 2 : 3;
         double exactX, exactY;
         if (f == null) {
-            exactX = (mx - canvasX) / cell;
-            exactY = (my - canvasY) / cell + top;
+            exactX = toCanvasX(mx);
+            exactY = toCanvasY(my) + top;
         } else {
-            float[] uv = onSide(mainView(), f, mx, my);
+            float[] uv = onSide(activeView(), f, mx, my);
             exactX = uv[0];
             exactY = uv[1];
         }
@@ -885,7 +1049,7 @@ public class PaintScreen extends Screen {
     /** What's under the mouse: {x, y} of the pixel, and on 3D shapes the index of the side. */
     private int[] pixelAt(double mx, double my) {
         if (shape == null) return canvasCell(mx, my);
-        return pickShape(shape, mainView(), mx, my);
+        return pickShape(shape, activeView(), mx, my);
     }
 
     private void startSelection(int[] at) {
@@ -899,8 +1063,8 @@ public class PaintScreen extends Screen {
     private void dragSelection(double mx, double my) {
         int x, y;
         if (shape == null) {
-            x = Math.clamp((int) Math.floor((mx - canvasX) / cell), 0, N - 1);
-            y = Math.clamp((int) Math.floor((my - canvasY) / cell), 0, N - 1);
+            x = Math.clamp((int) Math.floor(toCanvasX(mx)), 0, N - 1);
+            y = Math.clamp((int) Math.floor(toCanvasY(my)), 0, N - 1);
         } else {
             int[] at = pixelAt(mx, my);
             if (at == null || shape.faces.get(at[2]) != selection.side) return;
@@ -972,24 +1136,47 @@ public class PaintScreen extends Screen {
 
     /** Where the mouse is in the painting, also next to the canvas or the side. */
     private double[] position(ShapeModel.Face side, double mx, double my) {
-        if (side == null) return new double[]{(mx - canvasX) / cell, (my - canvasY) / cell + face * N};
-        float[] uv = onPlane(mainView(), side, mx, my);
+        if (side == null) return new double[]{toCanvasX(mx), toCanvasY(my) + face * N};
+        float[] uv = onPlane(activeView(), side, mx, my);
         return uv == null ? null : new double[]{uv[0], uv[1]};
     }
 
     /** The other way round, but never outside of the canvas or the side. */
     private float[] onScreen(ShapeModel.Face side, float x, float y) {
-        if (side != null) return mainView().project(side.at(x, y));
-        return new float[]{canvasX + Math.clamp(x, 0, N) * cell, canvasY + Math.clamp(y - face * N, 0, N) * cell};
+        if (side != null) return activeView().project(side.at(x, y));
+        return new float[]{canvasAtX(Math.clamp(x, 0, N)), canvasAtY(Math.clamp(y - face * N, 0, N))};
+    }
+
+    /** Where the mouse is on the flat canvas, in pixels of the painting. */
+    private double toCanvasX(double mx) { return (zoom.inX(mx, canvasX, cell * N) - canvasX) / cell; }
+
+    private double toCanvasY(double my) { return (zoom.inY(my, canvasY, cell * N) - canvasY) / cell; }
+
+    /** The other way round. */
+    private float canvasAtX(double x) { return zoom.outX(canvasX + x * cell, canvasX, cell * N); }
+
+    private float canvasAtY(double y) { return zoom.outY(canvasY + y * cell, canvasY, cell * N); }
+
+    /** The canvas or the 3D shape, which are in the same place. */
+    private boolean inMain(double mx, double my) {
+        return mx >= canvasX && mx < canvasX + cell * N && my >= canvasY && my < canvasY + cell * N;
+    }
+
+    private boolean inSecondView(double mx, double my) { return showsSecond() && secondView().contains(mx, my); }
+
+    /** From now on, tools and keys are for the view under the mouse. Next to all of them it's still the last one. */
+    private void follow(double mx, double my) {
+        if (inSecondView(mx, my)) inSecond = true;
+        else if (inMain(mx, my) || showsPreview() && inPreview(mx, my) || inOriginal(mx, my)) inSecond = false;
     }
 
     /** The side of the shape that looks the biggest. */
     private ShapeModel.Face bestSide() {
-        View view = mainView();
+        View view = activeView();
         ShapeModel.Face best = null;
         double biggest = 0;
         for (ShapeModel.Face f : shape.faces) {
-            if (!shows(f) || !facing(view, f)) continue;
+            if (!shows(f, view.hidden) || !facing(view, f)) continue;
             float[] a = view.project(f.p[0]), b = view.project(f.p[1]), c = view.project(f.p[2]);
             double size = Math.abs((a[0] - b[0]) * (c[1] - b[1]) - (a[1] - b[1]) * (c[0] - b[0]));
             if (size <= biggest) continue;
@@ -1006,18 +1193,31 @@ public class PaintScreen extends Screen {
     /** The dots around the pasted picture that there's room for. */
     private List<FloatingPicture.Dot> dots() {
         FloatingPicture.Dot[] all = FloatingPicture.DOTS;
-        if (floating.side() != null && !facing(mainView(), floating.side())) return List.of();
+        if (!isFloatingSeen()) return List.of();
         float[] a = dotAt(all[4]), b = dotAt(all[5]), c = dotAt(all[6]);
         double w = Math.hypot(b[0] - a[0], b[1] - a[1]), h = Math.hypot(c[0] - a[0], c[1] - a[1]);
-        if (Math.min(w, h) < 14) return List.of(all[7]);
-        return Arrays.stream(all).filter(d -> d.x() != 0 && d.y() != 0 || (d.x() == 0 ? w : h) >= 24).toList();
+        boolean small = Math.min(w, h) < 14;
+        return Arrays.stream(all).filter(d -> small ? d == all[7] : d.x() != 0 && d.y() != 0 || (d.x() == 0 ? w : h) >= 24).filter(d -> {
+            // parts of an enlarged view can be outside
+            float[] at = dotAt(d);
+            int top = activeTop();
+            return at[0] >= canvasX - 1 && at[0] <= canvasX + cell * N + 1 && at[1] >= top - 1 && at[1] <= top + cell * N + 1;
+        }).toList();
+    }
+
+    /** Can the side with the pasted picture be seen in the view that's used? */
+    private boolean isFloatingSeen() {
+        ShapeModel.Face side = floating.side();
+        if (side == null) return true;
+        View view = activeView();
+        return shows(side, view.hidden) && facing(view, side);
     }
 
     private static final int DOT = 3;
 
     private void drawDots(QuadBatch batch) {
         FloatingPicture.Dot[] all = FloatingPicture.DOTS;
-        if (floating.side() == null || facing(mainView(), floating.side())) {
+        if (isFloatingSeen()) {
             float[][] corners = {dotAt(all[4]), dotAt(all[5]), dotAt(all[7]), dotAt(all[6])};
             for (int i = 0; i < 4; i++) batch.line(corners[i], corners[(i + 1) % 4], 1.5f, 0xFFFFFF00);
         }
@@ -1080,7 +1280,10 @@ public class PaintScreen extends Screen {
     private void done() {
         if (!isGoodEnough()) return;
         submitted = true;
-        if (custom > 0) CustomLooks.set(custom, pixels);
+        takeOver();
+        byte[] kept = layers.write();
+        if (custom == 0 && kept.length > 0 && ClientPlayNetworking.canSend(Payloads.SubmitEffects.ID)) ClientPlayNetworking.send(new Payloads.SubmitEffects(key, kept));
+        if (custom > 0) CustomLooks.set(custom, pixels, kept);
         else if (mob != null) {
             // the body comes last, because it's what finishes the painting
             for (MobShape.Part part : mob.parts().reversed()) {
@@ -1105,6 +1308,7 @@ public class PaintScreen extends Screen {
 
     @Override
     public void removed() {
+        colors.finishEditing();
         if (!submitted && custom == 0) {
             submitted = true;
             if (ClientPlayNetworking.canSend(Payloads.CancelPaint.ID)) ClientPlayNetworking.send(new Payloads.CancelPaint(key, false));
@@ -1133,8 +1337,12 @@ public class PaintScreen extends Screen {
         double x1 = p[0] * cy + p[2] * sy, z1 = -p[0] * sy + p[2] * cy;
         double y2 = p[1] * cp - z1 * sp, z2 = p[1] * sp + z1 * cp;
         float scale = prevSize * 0.55f;
-        return new float[]{(float) (prevX + prevSize / 2f + x1 * scale), (float) (top + prevSize / 2f - y2 * scale), (float) z2};
+        Zoom zoom = zoomOf(top);
+        return new float[]{zoom.outX(prevX + prevSize / 2f + x1 * scale, prevX, prevSize), zoom.outY(top + prevSize / 2f - y2 * scale, top, prevSize), (float) z2};
     }
+
+    /** Of the preview or the original, which have the same shape and are only at another height. */
+    private Zoom zoomOf(int top) { return top == originalY ? originalZoom : previewZoom; }
 
     private boolean faceVisible(int f) {
         float[] n = NORMALS[f];
@@ -1189,26 +1397,32 @@ public class PaintScreen extends Screen {
         refreshButtons();
     }
 
-    private boolean shows(ShapeModel.Face f) {
+    /** In one of the views. */
+    private boolean shows(ShapeModel.Face f, boolean[] hidden) {
         return piece < 0 ? hidden.length == 0 || !hidden[f.piece] : f.piece == piece;
     }
 
+    /** In any of them. */
+    private boolean shows(ShapeModel.Face f) {
+        return shows(f, hidden) || showsSecond() && shows(f, hidden2);
+    }
+
     private boolean isAnythingHidden() {
-        for (boolean b : hidden) if (b) return true;
+        for (int i = 0; i < hidden.length; i++) if (hidden[i] && (!showsSecond() || hidden2[i])) return true;
         return false;
     }
 
     /** Centre and radius of what's shown, so it fills the view whichever way it's turned. */
-    private float[] shapeBounds(ShapeModel shape) {
+    private float[] shapeBounds(ShapeModel shape, boolean[] hidden) {
         float[] lo = {1e9f, 1e9f, 1e9f}, hi = {-1e9f, -1e9f, -1e9f};
         for (ShapeModel.Face f : shape.faces) {
-            if (!shows(f)) continue;
+            if (!shows(f, hidden)) continue;
             for (float[] c : f.p) for (int i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], c[i]); hi[i] = Math.max(hi[i], c[i]); }
         }
         float[] mid = {(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
         float r = 0;
         for (ShapeModel.Face f : shape.faces) {
-            if (!shows(f)) continue;
+            if (!shows(f, hidden)) continue;
             for (float[] c : f.p) {
                 float dx = c[0] - mid[0], dy = c[1] - mid[1], dz = c[2] - mid[2];
                 r = Math.max(r, (float) Math.sqrt(dx * dx + dy * dy + dz * dz));
@@ -1218,14 +1432,14 @@ public class PaintScreen extends Screen {
     }
 
     /** A view of the shape: where it's drawn on screen and which way it's turned. */
-    private record View(int x, int y, int size, float yaw, float pitch, float[] bounds) {
+    private record View(int x, int y, int size, float yaw, float pitch, float[] bounds, Zoom zoom, boolean[] hidden) {
         float[] project(float[] p) {
             double ry = Math.toRadians(yaw), rp = Math.toRadians(pitch);
             double px = p[0] - bounds[0], py = p[1] - bounds[1], pz = p[2] - bounds[2];
             double x1 = px * Math.cos(ry) + pz * Math.sin(ry), z1 = -px * Math.sin(ry) + pz * Math.cos(ry);
             double y2 = py * Math.cos(rp) - z1 * Math.sin(rp), z2 = py * Math.sin(rp) + z1 * Math.cos(rp);
             float scale = size * 0.47f / bounds[3];
-            return new float[]{(float) (x + size / 2f + x1 * scale), (float) (y + size / 2f - y2 * scale), (float) z2};
+            return new float[]{zoom.outX(x + size / 2f + x1 * scale, x, size), zoom.outY(y + size / 2f - y2 * scale, y, size), (float) z2};
         }
 
         float depth(float[] p) { return project(p)[2]; }
@@ -1233,12 +1447,35 @@ public class PaintScreen extends Screen {
         boolean contains(double mx, double my) { return mx >= x && mx < x + size && my >= y && my < y + size; }
     }
 
-    private View mainView() {
-        return new View(viewX, viewY, viewSize, sYaw, sPitch, shapeBounds(shape));
+    /** The one that the mouse is in, or was in before. */
+    private View activeView() { return inSecond && showsSecond() ? secondView() : firstView(); }
+
+    private int activeTop() { return inSecond && showsSecond() ? secondY : canvasY; }
+
+    private View firstView() {
+        return new View(viewX, viewY, viewSize, sYaw, sPitch, shapeBounds(shape, hidden), zoom, hidden);
+    }
+
+    private View secondView() {
+        return new View(viewX, secondY, viewSize, sYaw2, sPitch2, shapeBounds(shape, hidden2), zoom2, hidden2);
+    }
+
+    private void turn(float yaw, float pitch) {
+        if (inSecond && showsSecond()) {
+            sYaw2 += yaw;
+            sPitch2 = Math.clamp(sPitch2 + pitch, -89f, 89f);
+        } else {
+            sYaw += yaw;
+            sPitch = Math.clamp(sPitch + pitch, -89f, 89f);
+        }
     }
 
     private View otherSideView() {
-        return new View(prevX, prevY, prevSize, sYaw + 180, sPitch, shapeBounds(shape));
+        return new View(prevX, prevY, prevSize, sYaw + 180, sPitch, shapeBounds(shape, hidden), previewZoom, hidden);
+    }
+
+    private View originalView() {
+        return new View(prevX, originalY, prevSize, sYaw, sPitch, shapeBounds(shape, hidden), originalZoom, hidden);
     }
 
     /** The normal look, laid out like what's painted right now. */
@@ -1246,7 +1483,7 @@ public class PaintScreen extends Screen {
 
     /** The small preview of blocks that aren't a cube. */
     private View previewView(int top) {
-        return new View(prevX, top, prevSize, yaw, pitch, shapeBounds(block.model));
+        return new View(prevX, top, prevSize, yaw, pitch, shapeBounds(block.model, hidden), zoomOf(top), hidden);
     }
 
     private static float[] centre(float[][] pts) {
@@ -1310,7 +1547,7 @@ public class PaintScreen extends Screen {
         float bestDepth = -1e9f;
         for (int i = 0; i < shape.faces.size(); i++) {
             ShapeModel.Face f = shape.faces.get(i);
-            if (!shows(f) || !facing(view, f)) continue;
+            if (!shows(f, view.hidden) || !facing(view, f)) continue;
             float[] at = onSide(view, f, mx, my);
             if (at == null || at[2] <= bestDepth) continue;
             int u = Math.clamp((int) Math.floor(at[0]), f.uMin(), f.uMax() - 1);
@@ -1323,7 +1560,7 @@ public class PaintScreen extends Screen {
 
     /** The pixel under the mouse in the view of the original, or 0. Like in the view, what's behind clear pixels counts too. */
     private int originalAt(double mx, double my) {
-        if (shape != null) return seenPixel(shape, new View(prevX, originalY, prevSize, sYaw, sPitch, shapeBounds(shape)), mx, my);
+        if (shape != null) return seenPixel(shape, originalView(), mx, my);
         if (faces > 1 && block.model != null) return seenPixel(block.model, previewView(originalY), mx, my);
         if (faces > 1) {
             for (int f = 0; f < 6; f++) {
@@ -1336,7 +1573,8 @@ public class PaintScreen extends Screen {
             return 0;
         }
         int pv = prevSize / 3 / N;
-        return original[(int) (my - originalY) / pv % N * N + (int) (mx - prevX) / pv % N];
+        int x = (int) (originalZoom.inX(mx, prevX, prevSize) - prevX) / pv, y = (int) (originalZoom.inY(my, originalY, prevSize) - originalY) / pv;
+        return original[y % N * N + x % N];
     }
 
     /** The nearest pixel of the original that isn't clear. */
@@ -1344,7 +1582,7 @@ public class PaintScreen extends Screen {
         int best = 0;
         float bestDepth = -1e9f;
         for (ShapeModel.Face f : shape.faces) {
-            if (!shows(f)) continue;
+            if (!shows(f, view.hidden)) continue;
             float[] at = onSide(view, f, mx, my);
             if (at == null || at[2] <= bestDepth) continue;
             int u = Math.clamp((int) Math.floor(at[0]), f.uMin(), f.uMax() - 1), v = Math.clamp((int) Math.floor(at[1]), f.vMin(), f.vMax() - 1);
@@ -1365,7 +1603,7 @@ public class PaintScreen extends Screen {
         List<Piece> order = new ArrayList<>();
         int w = shape.texW;
         for (ShapeModel.Face f : shape.faces) {
-            if (!shows(f)) continue;
+            if (!shows(f, view.hidden)) continue;
             boolean front = facing(view, f);
             int edge = tabbed && shape == this.shape && linked[f.vMin() / N] ? allFaces() ? 0xA055FF55 : 0xFF55DDFF : 0x50FFFFFF;
             int u0 = f.uMin(), v0 = f.vMin(), cols = f.uMax() - u0, rows = f.vMax() - v0;
@@ -1406,8 +1644,7 @@ public class PaintScreen extends Screen {
                 outline(batch, view, f, hit[3], hit[4], hit[3] + cursorSize(), hit[4] + cursorSize(), 0xFFFFFF00);
             }
         }
-        if (hover && floating != null) drawDots(batch);
-        else if (hover && selection != null && facing(view, selection.side))
+        if (hover && floating == null && selection != null && shows(selection.side, view.hidden) && facing(view, selection.side))
             outline(batch, view, selection.side, selection.x1, selection.y1, selection.x2, selection.y2, 0xFF55DDFF);
     }
 
@@ -1430,8 +1667,8 @@ public class PaintScreen extends Screen {
 
     /** The pixel of the canvas under the mouse: {x, y, first x and y of the brush}, or null. */
     private int[] canvasCell(double mx, double my) {
-        if (shape != null) return null;
-        double cx = (mx - canvasX) / cell, cy = (my - canvasY) / cell;
+        if (shape != null || !inMain(mx, my)) return null;
+        double cx = toCanvasX(mx), cy = toCanvasY(my);
         int x = (int) Math.floor(cx), y = (int) Math.floor(cy);
         return x >= 0 && y >= 0 && x < N && y < N ? new int[]{x, y, centred(cx, cursorSize()), centred(cy, cursorSize())} : null;
     }
@@ -1449,13 +1686,46 @@ public class PaintScreen extends Screen {
         }
     }
 
+    /** One of the views, and where it is. */
+    private record ZoomedView(Zoom zoom, int x, int y, int size) {}
+
+    /** The one under the mouse, or null. */
+    private ZoomedView zoomedView(double mx, double my) {
+        if (inMain(mx, my)) return new ZoomedView(zoom, canvasX, canvasY, cell * N);
+        if (inSecondView(mx, my)) return new ZoomedView(zoom2, viewX, secondY, viewSize);
+        if (showsPreview() && inPreview(mx, my)) return new ZoomedView(previewZoom, prevX, prevY, prevSize);
+        return inOriginal(mx, my) ? new ZoomedView(originalZoom, prevX, originalY, prevSize) : null;
+    }
+
+    /** Scrolling over a pasted picture resizes it, also with Ctrl. */
+    private boolean isOverFloating(double mx, double my) {
+        int[] at = floating == null ? null : pixelAt(mx, my);
+        return at != null && (shape == null ? null : shape.faces.get(at[2])) == floating.side() && floating.contains(at[0], at[1] + (shape == null ? face * N : 0));
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (tutorial != null && tutorial.mouseClicked(event, doubleClick)) return true;
+        if (colors.clickMenu(event.x(), event.y())) return true;
         if (super.mouseClicked(event, doubleClick)) return true;
         double mx = event.x(), my = event.y();
+        follow(mx, my);
+        boolean middleClick = event.button() == InputConstants.MOUSE_BUTTON_MIDDLE;
+        if (middleClick) {
+            moving = zoomedView(mx, my);
+            if (moving != null && moving.zoom.isOn()) {
+                movingX = moving.zoom.inX(mx, moving.x, moving.size);
+                movingY = moving.zoom.inY(my, moving.y, moving.size);
+                pressX = mx;
+                pressY = my;
+                previewMoved = false;
+                dragging = 10; // without moving = pick colour
+                return true;
+            }
+        }
         setFocused(null); // or the shortcuts still go to a text field
-        if (history.mouseClicked(mx, my, event.isLeftMouse())) return true;
-        if (floating != null && clickFloating(mx, my, event.isLeftMouse(), doubleClick)) return true;
+        if (history.mouseClicked(mx, my, event.isLeftMouse()) || colors.mouseClicked(mx, my, event.button())) return true;
+        if (floating != null && !middleClick && clickFloating(mx, my, event.isLeftMouse(), doubleClick)) return true;
         int[] at = event.isLeftMouse() ? pixelAt(mx, my) : null;
         if (at != null && in3d() && tabbed && minecraft.hasShiftDown()) {
             dragging = 8;
@@ -1468,8 +1738,8 @@ public class PaintScreen extends Screen {
             startSelection(at);
             return true;
         }
-        if (shape != null && mainView().contains(mx, my)) {
-            int[] hit = pickShape(shape, mainView(), mx, my);
+        if (shape != null && activeView().contains(mx, my)) {
+            int[] hit = pickShape(shape, activeView(), mx, my);
             pressX = mx;
             pressY = my;
             previewMoved = false;
@@ -1477,17 +1747,17 @@ public class PaintScreen extends Screen {
                 dragging = 1;
                 applyTool(hit, mx, my, true, false);
             } else {
-                dragging = 6; // spin (right-click without moving = pick colour)
+                dragging = 6; // spin (right-click or middle-click without moving = pick colour)
             }
             return true;
         }
         int[] c = canvasCell(mx, my);
         if (c != null) {
             dragging = 1;
-            applyTool(c, mx, my, true, event.isRightMouse());
+            applyTool(c, mx, my, true, !event.isLeftMouse());
             return true;
         }
-        if (shape == null && faces == 1 && event.isRightMouse() && inOriginal(mx, my)) {
+        if (shape == null && faces == 1 && !event.isLeftMouse() && inOriginal(mx, my)) {
             pickColor(originalAt(mx, my));
             return true;
         }
@@ -1515,12 +1785,12 @@ public class PaintScreen extends Screen {
             dragging = 5; handlePicker(mx, my); return true;
         }
         int sw = 12;
-        for (int i = 0; i < PALETTE.length; i++) {
+        for (int i = 0; i < PALETTE.length && showsPalette(); i++) {
             int x = pickX + (i % 6) * (sw + 1), y = palY + (i / 6) * (sw + 1);
             if (mx >= x && mx < x + sw && my >= y && my < y + sw) { setColor(PALETTE[i]); return true; }
         }
-        int ry = palY + 4 * (sw + 1) + 12;
-        for (int i = 0; i < RECENT.size(); i++) {
+        int ry = recentY;
+        for (int i = 0; i < RECENT.size() && showsRecent(); i++) {
             int x = pickX + (i % 6) * (sw + 1), y = ry + (i / 6) * (sw + 1);
             if (mx >= x && mx < x + sw && my >= y && my < y + sw) { setColor(RECENT.get(i)); return true; }
         }
@@ -1531,7 +1801,9 @@ public class PaintScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         double mx = event.x(), my = event.y();
-        if (history.mouseDragged(my)) return true;
+        if (history.mouseDragged(my) || colors.mouseDragged(mx, my)) return true;
+        if (dragging == 10 && Math.abs(mx - pressX) + Math.abs(my - pressY) > 3) previewMoved = true;
+        if (dragging == 10 && previewMoved) moving.zoom.drag(movingX, movingY, mx, my, moving.x, moving.y, moving.size);
         if (dragging == 7) dragSelection(mx, my);
         if (dragging == 9 && floating != null) dragFloating(mx, my);
         if (dragging >= 7) return true;
@@ -1544,8 +1816,7 @@ public class PaintScreen extends Screen {
         if (dragging == 6) {
             if (Math.abs(mx - pressX) + Math.abs(my - pressY) > 3) previewMoved = true;
             if (previewMoved) {
-                sYaw += (float) dx * 1.5f;
-                sPitch = Math.clamp(sPitch + (float) dy * 1.5f, -89f, 89f);
+                turn((float) dx * 1.5f, (float) dy * 1.5f);
             }
             return true;
         }
@@ -1564,10 +1835,11 @@ public class PaintScreen extends Screen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         double mx = event.x(), my = event.y();
-        if ((dragging == 4 || dragging == 6) && !previewMoved && event.isRightMouse() && inOriginal(mx, my)) {
+        boolean picks = !event.isLeftMouse() && !previewMoved;
+        if ((dragging == 4 || dragging == 6 || dragging == 10) && picks && inOriginal(mx, my)) {
             pickColor(originalAt(mx, my));
-        } else if (dragging == 6 && !previewMoved && event.isRightMouse()) {
-            int[] hit = pickShape(shape, mainView(), mx, my);
+        } else if ((dragging == 6 || dragging == 10) && picks) {
+            int[] hit = pixelAt(mx, my);
             if (hit != null) applyTool(hit, mx, my, true, true);
         }
         if (dragging == 6 && !previewMoved && event.isLeftMouse()) {
@@ -1575,18 +1847,30 @@ public class PaintScreen extends Screen {
             int[] hit = in3d() && tabbed && showsPreview() ? pickShape(shape, otherSideView(), mx, my) : null;
             if (hit != null) selectFace(hit[1] / N);
         }
-        if (dragging == 4 && !previewMoved) {
+        if (dragging == 4 && !previewMoved && event.button() != InputConstants.MOUSE_BUTTON_MIDDLE) {
             int f = faceAt(mx, my);
             if (f >= 0) selectFace(f);
         }
         dragging = 0;
         stroke = null;
+        tweaking = -1;
         history.mouseReleased();
+        colors.mouseReleased(mx, my);
         return super.mouseReleased(event);
     }
 
     @Override
     public boolean mouseScrolled(double mx, double my, double dx, double dy) {
+        if (tutorial != null && tutorial.mouseScrolled(mx, my)) return true;
+        if (colors.mouseScrolled(mx, my, dy)) return true;
+        boolean swapped = PersonalOptions.scrollZooms();
+        if (minecraft.hasControlDown() != swapped && !isOverFloating(mx, my)) {
+            ZoomedView view = zoomedView(mx, my);
+            if (view != null) {
+                view.zoom.scroll(dy, mx, my, view.x, view.y, view.size);
+                return true;
+            }
+        }
         if (super.mouseScrolled(mx, my, dx, dy) || history.mouseScrolled(mx, my, dy) || effects.contains(mx, my)) return true;
         // with Shift, some systems scroll sideways
         scrolled += dy == 0 && floating != null ? dx : dy; // touchpads scroll in small steps
@@ -1594,7 +1878,7 @@ public class PaintScreen extends Screen {
         scrolled -= steps;
         if (floating != null) {
             if (steps != 0) {
-                floating.scroll(steps, minecraft.hasShiftDown(), minecraft.hasControlDown());
+                floating.scroll(steps, minecraft.hasShiftDown(), minecraft.hasControlDown() && (!swapped || isOverFloating(mx, my)));
                 drawFloating();
             }
             return true;
@@ -1607,6 +1891,7 @@ public class PaintScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (colors.keyPressed(event)) return true;
         if (event.isEscape() && history.cancelSearch()) {
             setFocused(null);
             return true;
@@ -1621,9 +1906,15 @@ public class PaintScreen extends Screen {
             floating = null;
             return true;
         }
+        if (tutorial != null && tutorial.keyPressed(event)) return true;
         // letters go by what's printed on the key, numbers by where it is (some keyboards need shift to type them)
         int letter = event.shortcutKey(), number = event.key() - InputConstants.KEY_1;
         if (letter == 'z' && event.hasControlDown()) { undo(); return true; }
+        if ((event.key() == InputConstants.KEY_0 || event.key() == InputConstants.KEY_NUMPAD0) && event.hasControlDown()) {
+            ZoomedView view = zoomedView(lastMouseX, lastMouseY);
+            for (Zoom z : new Zoom[]{zoom, zoom2, previewZoom, originalZoom}) if (view == null || view.zoom == z) z.reset();
+            return true;
+        }
         if (event.isCopy()) { copy(); return true; }
         if (event.isPaste()) { startPasting(); return true; }
         if (shape != null && !pieceTabs.isEmpty() && number >= 0 && number < pieceTabs.size()) {
@@ -1631,10 +1922,10 @@ public class PaintScreen extends Screen {
             return true;
         }
         if (shape != null) {
-            if (event.isLeft()) { sYaw -= 15; return true; }
-            if (event.isRight()) { sYaw += 15; return true; }
-            if (event.isUp()) { sPitch = Math.clamp(sPitch - 15, -89f, 89f); return true; }
-            if (event.isDown()) { sPitch = Math.clamp(sPitch + 15, -89f, 89f); return true; }
+            if (event.isLeft()) { turn(-15, 0); return true; }
+            if (event.isRight()) { turn(15, 0); return true; }
+            if (event.isUp()) { turn(0, -15); return true; }
+            if (event.isDown()) { turn(0, 15); return true; }
         }
         if (tabbed && number >= 0 && number < 6) {
             selectFace(TAB_FACES[number]);
@@ -1642,11 +1933,11 @@ public class PaintScreen extends Screen {
         }
         switch (letter) {
             case 'b' -> setTool(Tool.BRUSH);
-            case 'o' -> setTool(Tool.SOFT);
-            case 'p' -> setTool(Tool.SPRAY);
+            case 'g' -> setTool(Tool.SOFT);
+            case 'r' -> setTool(Tool.SPRAY);
             case 'e' -> setTool(Tool.ERASER);
             case 'f' -> setTool(Tool.FILL);
-            case 'i' -> setTool(Tool.PICKER);
+            case 'q' -> setTool(Tool.PICKER);
             case 's' -> setTool(Tool.SELECT);
             case 'v' -> { if (faces > 1) setView3d(!in3d()); }
             case 'm' -> mirror = !mirror;
@@ -1711,34 +2002,54 @@ public class PaintScreen extends Screen {
     private void outlineCells(QuadBatch batch, int x1, int y1, int x2, int y2, int color) {
         x1 = Math.max(x1, 0);
         y1 = Math.max(y1, 0);
-        batch.border(canvasX + x1 * cell, canvasY + y1 * cell, (Math.min(x2, N) - x1) * cell, (Math.min(y2, N) - y1) * cell, color);
+        float left = canvasAtX(x1), top = canvasAtY(y1);
+        batch.border(left, top, canvasAtX(Math.min(x2, N)) - left, canvasAtY(Math.min(y2, N)) - top, color);
     }
 
-    private void drawTiles(QuadBatch batch, int[] pixels, int top) {
+    private void drawTiles(GuiGraphicsExtractor ctx, QuadBatch behind, int[] pixels, int top) {
         int tile = prevSize / 3, pv = tile / N;
-        batch.fill(prevX - 1, top - 1, prevX + tile * 3 + 1, top + tile * 3 + 1, 0xFF000000);
+        behind.fill(prevX - 1, top - 1, prevX + tile * 3 + 1, top + tile * 3 + 1, Styles.line(0xFF000000));
+        behind.fill(prevX, top, prevX + tile * 3, top + tile * 3, 0xFF000000);
+        QuadBatch batch = clipped(ctx, prevX, top, prevSize, 0);
+        Zoom zoom = zoomOf(top);
         if (liquid) {
             // a stripy background so you can see how see-through the liquid will be
             for (int i = 0; i < tile * 3; i += 8)
                 batch.fill(prevX + i, top, prevX + Math.min(i + 4, tile * 3), top + tile * 3, 0xFFD0D0D0);
         }
-        for (int ty = 0; ty < 3; ty++)
-            for (int tx = 0; tx < 3; tx++)
-                for (int y = 0; y < N; y++)
-                    for (int x = 0; x < N; x++) {
-                        int p = pixels[y * N + x];
-                        if ((p >>> 24) == 0) continue;
-                        int ox = prevX + tx * tile + x * pv, oy = top + ty * tile + y * pv;
-                        batch.fill(ox, oy, ox + pv, oy + pv, p);
-                    }
+        for (int y = 0; y < 3 * N; y++)
+            for (int x = 0; x < 3 * N; x++) {
+                int p = pixels[y % N * N + x % N];
+                if ((p >>> 24) == 0) continue;
+                batch.fill(zoom.outX(prevX + x * pv, prevX, prevSize), zoom.outY(top + y * pv, top, prevSize),
+                        zoom.outX(prevX + (x + 1) * pv, prevX, prevSize), zoom.outY(top + (y + 1) * pv, top, prevSize), p);
+            }
+    }
+
+    /** Enlarged views are cut off at their edges. */
+    private static QuadBatch clipped(GuiGraphicsExtractor ctx, int x, int y, int size, int margin) {
+        return QuadBatch.start(ctx, new ScreenRectangle(x - margin, y - margin, size + 2 * margin, size + 2 * margin));
+    }
+
+    private void drawZoom(GuiGraphicsExtractor ctx, Zoom zoom, int x, int bottom) {
+        if (!zoom.isOn()) return;
+        String text = Math.round(zoom.scale() * 100) + "%";
+        ctx.fill(x, bottom - 11, x + font.width(text) + 4, bottom, Styles.solid(0xC0000000));
+        ctx.text(font, text, x + 2, bottom - 9, 0xFFFFFFFF, false);
+    }
+
+    private void drawPreviewBox(QuadBatch batch, int top) {
+        batch.fill(prevX, top, prevX + prevSize, top + prevSize, Styles.view(0x40000000));
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor ctx) {
         super.extractRenderState(ctx);
+        effects.update();
         int mouseX = ctx.mouseX(), mouseY = ctx.mouseY();
         lastMouseX = mouseX;
         lastMouseY = mouseY;
+        if (dragging == 0) follow(mouseX, mouseY);
         QuadBatch batch = QuadBatch.start(ctx); // everything apart from the text
         Component name = custom > 0 ? Component.translatable("options.paintedvoid.look.custom_" + custom) : PaintKeys.displayName(key);
         if (custom == 0 && PaintKeys.topOf(key) != null && ClientPaints.separateHalves()) name = Component.empty().append(name).append(" (bottom)");
@@ -1748,7 +2059,7 @@ public class PaintScreen extends Screen {
         else ctx.centeredText(font, Component.literal(custom > 0 ? "Everything unpainted that uses it will look like this. Only you see it." : "Every " + name.getString() + " in the world will look like this.")
                 .withStyle(ChatFormatting.GRAY), middle, 18, 0xFFFFFFFF);
         history.draw(ctx, font, mouseX, mouseY);
-        if (roomy) batch.fill(HistoryPanel.SPACE - 3, tabY, HistoryPanel.SPACE - 2, height - 8, 0x60FFFFFF);
+        if (roomy) batch.fill(HistoryPanel.SPACE - 3, tabY, HistoryPanel.SPACE - 2, height - 8, Styles.line(0x60FFFFFF));
 
         // which face tab is active
         if (tabbed) {
@@ -1757,7 +2068,7 @@ public class PaintScreen extends Screen {
                 int f = TAB_FACES[i];
                 if (linked[f]) {
                     Button t = tabs[i];
-                    int col = all ? 0xFF55FF55 : f == face ? 0xFFFFFF00 : 0xFF55DDFF;
+                    int col = Styles.mark(all ? 0xFF55FF55 : f == face ? 0xFFFFFF00 : 0xFF55DDFF);
                     batch.border(t.getX() - 1, t.getY() - 1, t.getWidth() + 2, t.getHeight() + 2, col);
                 }
             }
@@ -1766,48 +2077,26 @@ public class PaintScreen extends Screen {
         for (int i = 0; i < pieceTabs.size(); i++) {
             if (i - 1 == piece) {
                 Button t = pieceTabs.get(i);
-                batch.border(t.getX() - 1, t.getY() - 1, t.getWidth() + 2, t.getHeight() + 2, 0xFFFFFF00);
+                batch.border(t.getX() - 1, t.getY() - 1, t.getWidth() + 2, t.getHeight() + 2, Styles.mark(0xFFFFFF00));
             }
         }
 
         // canvas: checkerboard (= see-through), pixels, trace overlay, grid
         int size = cell * N, o = off();
         if (shape != null) {
-            batch.fill(viewX - 2, viewY - 2, viewX + viewSize + 2, viewY + viewSize + 2, 0xFF000000);
-            batch.fill(viewX, viewY, viewX + viewSize, viewY + viewSize, 0xFF2A2F3A);
-            drawShape(batch, shape, pixels, mainView(), true, mouseX, mouseY);
-            // these are on top of it
-            for (Button b : wornButtons) b.extractRenderState(ctx);
+            drawPaintable(ctx, batch, firstView(), mouseX, mouseY);
+            if (showsSecond()) drawPaintable(ctx, batch, secondView(), mouseX, mouseY);
         } else {
-        batch.fill(canvasX - 2, canvasY - 2, canvasX + size + 2, canvasY + size + 2, allFaces() || !tabbed ? 0xFF000000 : 0xFF3A3A00);
-        for (int y = 0; y < N; y++)
-            for (int x = 0; x < N; x++) {
-                int px = canvasX + x * cell, py = canvasY + y * cell;
-                int p = pixels[o + y * N + x];
-                if ((p >>> 24) != 255) {
-                    int h = cell / 2;
-                    batch.fill(px, py, px + cell, py + cell, 0xFF9A9A9A);
-                    batch.fill(px, py, px + h, py + h, 0xFF6E6E6E);
-                    batch.fill(px + h, py + h, px + cell, py + cell, 0xFF6E6E6E);
-                }
-                if ((p >>> 24) != 0) batch.fill(px, py, px + cell, py + cell, p);
-                if (trace && reference != null && (reference[o + y * N + x] >>> 24) != 0) {
-                    batch.fill(px, py, px + cell, py + cell, traced(reference[o + y * N + x]));
-                }
-                // these don't end up anywhere on the block
-                if (block != null && !isUsed(x, y)) batch.fill(px, py, px + cell, py + cell, 0xC0202020);
-            }
-        if (cell >= 8) {
-            for (int i = 1; i < N; i++) {
-                batch.fill(canvasX + i * cell, canvasY, canvasX + i * cell + 1, canvasY + size, 0x22000000);
-                batch.fill(canvasX, canvasY + i * cell, canvasX + size, canvasY + i * cell + 1, 0x22000000);
-            }
+            batch.fill(canvasX - 2, canvasY - 2, canvasX + size + 2, canvasY + size + 2, allFaces() || !tabbed ? Styles.line(0xFF000000) : 0xFF3A3A00);
+            drawCanvas(clipped(ctx, canvasX, canvasY, size, 0), o, mouseX, mouseY);
         }
-        if (mirror) batch.fill(canvasX + size / 2, canvasY - 2, canvasX + size / 2 + 1, canvasY + size + 2, 0x88FF00FF);
-        int[] hoverCell = canvasCell(mouseX, mouseY);
-        if (floating != null) drawDots(batch);
-        else if (selection != null) outlineCells(batch, selection.x1, selection.y1, selection.x2, selection.y2, 0xFF55DDFF);
-        if (hoverCell != null && floating == null) outlineCells(batch, hoverCell[2], hoverCell[3], hoverCell[2] + cursorSize(), hoverCell[3] + cursorSize(), 0xFFFFFF00);
+        if (floating != null) drawDots(clipped(ctx, canvasX, activeTop(), size, DOT));
+        // these are on top of it
+        if (shape != null) for (Button b : wornButtons) b.extractRenderState(ctx);
+        drawZoom(ctx, zoom, canvasX, canvasY + size);
+        if (showsSecond()) {
+            for (Button b : wornButtons2) b.extractRenderState(ctx);
+            drawZoom(ctx, zoom2, viewX, secondY + viewSize);
         }
 
         // saturation / value square
@@ -1823,7 +2112,7 @@ public class PaintScreen extends Screen {
             batch.fill(pickX + i, hueY, pickX + i + 1, hueY + 8, 0xFF000000 | (Color.HSBtoRGB(i / (float) pickSize, 1f, 1f) & 0xFFFFFF));
         }
         int hx = pickX + Math.round(hue * pickSize);
-        batch.fill(hx - 1, hueY - 1, hx + 1, hueY + 9, 0xFFFFFFFF);
+        batch.fill(hx - 1, hueY - 1, hx + 1, hueY + 9, Styles.text(0xFFFFFFFF));
         // opacity bar (liquids): checkerboard fading into the colour
         if (liquid) {
             for (int i = 0; i < pickSize; i += 4) {
@@ -1835,37 +2124,43 @@ public class PaintScreen extends Screen {
                 batch.fill(pickX + i, alphaY, pickX + i + 1, alphaY + 8, (a << 24) | (color & 0xFFFFFF));
             }
             int ax = pickX + Math.round(opacity * (pickSize - 1));
-            batch.fill(ax - 1, alphaY - 1, ax + 1, alphaY + 9, 0xFFFFFFFF);
+            batch.fill(ax - 1, alphaY - 1, ax + 1, alphaY + 9, Styles.text(0xFFFFFFFF));
             ctx.text(font, Math.round(opacity * 100) + "%", pickX + pickSize + 3, alphaY, 0xFFAAAAAA, false);
         }
         // current colour swatch
         int swY = hueY + 13 + extra;
-        batch.fill(pickX - 1, swY, pickX + 23, swY + 16, 0xFF000000);
+        batch.fill(pickX - 1, swY, pickX + 23, swY + 16, Styles.line(0xFF000000));
         batch.fill(pickX, swY + 1, pickX + 22, swY + 15, 0xFF9A9A9A);
         batch.fill(pickX, swY + 1, pickX + 11, swY + 8, 0xFF6E6E6E);
         batch.fill(pickX + 11, swY + 8, pickX + 22, swY + 15, 0xFF6E6E6E);
         batch.fill(pickX, swY + 1, pickX + 22, swY + 15, brushColor());
         // palette + recent colours
         int sw = 12;
-        for (int i = 0; i < PALETTE.length; i++) {
+        for (int i = 0; i < PALETTE.length && showsPalette(); i++) {
             int x = pickX + (i % 6) * (sw + 1), y = palY + (i / 6) * (sw + 1);
             batch.fill(x, y, x + sw, y + sw, PALETTE[i]);
         }
-        int ry = palY + 4 * (sw + 1) + 12;
-        if (!RECENT.isEmpty()) ctx.text(font, "Recent", pickX, ry - 10, 0xFFAAAAAA, false);
-        for (int i = 0; i < RECENT.size(); i++) {
+        int ry = recentY;
+        if (!RECENT.isEmpty() && !foldsColors) ctx.text(font, "Recent", pickX, ry - 10, 0xFFAAAAAA, false);
+        for (int i = 0; i < RECENT.size() && showsRecent(); i++) {
             int x = pickX + (i % 6) * (sw + 1), y = ry + (i / 6) * (sw + 1);
             batch.fill(x, y, x + sw, y + sw, RECENT.get(i));
         }
+        if (!foldsColors) ctx.text(font, colors.isEditing() ? "Editing..." : "Custom", pickX, savedY - 10, colors.isEditing() ? 0xFFFFFF55 : 0xFFAAAAAA, false);
+        colors.draw(ctx, batch, font, mouseX, mouseY);
 
         // preview column
         if (!showsColumn()) {
             // the effects are there
         } else if (shape != null) {
-            if (showsPreview()) batch.fill(prevX, prevY, prevX + prevSize, prevY + prevSize, 0x40000000);
-            if (showsOriginal()) batch.fill(prevX, originalY, prevX + prevSize, originalY + prevSize, 0x40000000);
-            if (showsPreview()) drawShape(batch, shape, pixels, otherSideView(), false, mouseX, mouseY);
-            if (showsOriginal()) drawShape(batch, shape, shownOriginal(), new View(prevX, originalY, prevSize, sYaw, sPitch, shapeBounds(shape)), false, mouseX, mouseY);
+            if (showsPreview()) {
+                drawPreviewBox(batch, prevY);
+                drawShape(clipped(ctx, prevX, prevY, prevSize, 0), shape, pixels, otherSideView(), false, mouseX, mouseY);
+            }
+            if (showsOriginal()) {
+                drawPreviewBox(batch, originalY);
+                drawShape(clipped(ctx, prevX, originalY, prevSize, 0), shape, shownOriginal(), originalView(), false, mouseX, mouseY);
+            }
             int ty = in3d() ? drawEditing(ctx, textY) + 2 : textY;
             String[] help = {"Click the model", "to paint on it.", "Drag empty space", "or right-drag", "to spin it."};
             // the first two belong together
@@ -1873,13 +2168,15 @@ public class PaintScreen extends Screen {
                 ctx.text(font, help[i], prevX, ty + i * 9, i < 2 ? 0xFFFFFF55 : 0xFF777777, false);
         } else if (faces > 1) {
             ctx.text(font, "3D preview", prevX, prevY - 12, 0xFFAAAAAA, false);
-            batch.fill(prevX, prevY, prevX + prevSize, prevY + prevSize, 0x40000000);
-            if (showsOriginal()) batch.fill(prevX, originalY, prevX + prevSize, originalY + prevSize, 0x40000000);
-            if (block.model == null) drawCube(batch, mouseX, mouseY);
-            else drawShape(batch, block.model, PaintKeys.toImage(key, pixels), previewView(prevY), false, mouseX, mouseY);
+            drawPreviewBox(batch, prevY);
+            QuadBatch preview = clipped(ctx, prevX, prevY, prevSize, 0);
+            if (block.model == null) drawCube(preview, mouseX, mouseY);
+            else drawShape(preview, block.model, PaintKeys.toImage(key, pixels), previewView(prevY), false, mouseX, mouseY);
             if (showsOriginal()) {
-                if (block.model == null) drawFaces(batch, original, originalY);
-                else drawShape(batch, block.model, original, previewView(originalY), false, mouseX, mouseY);
+                drawPreviewBox(batch, originalY);
+                QuadBatch below = clipped(ctx, prevX, originalY, prevSize, 0);
+                if (block.model == null) drawFaces(below, original, originalY);
+                else drawShape(below, block.model, original, previewView(originalY), false, mouseX, mouseY);
             }
             int ly = drawEditing(ctx, textY);
             String[] help = flat ? new String[]{"Drag to spin"} : new String[]{"Drag to spin,", "click a face to edit,", "shift-click for several"};
@@ -1891,18 +2188,21 @@ public class PaintScreen extends Screen {
         } else {
             // tiled preview (3x3) so you can see how it repeats
             ctx.text(font, "Preview", prevX, prevY - 12, 0xFFAAAAAA, false);
-            drawTiles(batch, pixels, prevY);
-            if (showsOriginal()) drawTiles(batch, original, originalY);
+            drawTiles(ctx, batch, pixels, prevY);
+            if (showsOriginal()) drawTiles(ctx, batch, original, originalY);
         }
+
+        if (showsPreview()) drawZoom(ctx, previewZoom, prevX, prevY + prevSize);
+        if (showsOriginal()) drawZoom(ctx, originalZoom, prevX, originalY + prevSize);
 
         if (liquid && showsColumn()) {
             String[] help = {"Drag the bar under", "the colours to set", "how see-through", "it is"};
             for (int i = 0; i < help.length && textY + i * 10 + 9 <= statusY; i++) ctx.text(font, help[i], prevX, textY + i * 10, 0xFF777777, false);
         }
         drawMatch(ctx);
-        int used = Math.max(canvasY + cell * N + 2, palY + 6 * 13 + 14);
-        if (used < height - 11)
-            ctx.centeredText(font, Component.literal(floating != null ? "Drag = move  |  corners keep the proportions, with Shift they don't"
+        int used = Math.max(shape == null ? canvasY + cell * N + 2 : showsSecond() ? secondY + viewSize + 2 : secondY - 3, foldsColors ? recentY + 2 * ColorPanel.CELL : colors.area().bottom());
+        if (used < height - 11) {
+            String help = zoom.isOn() || showsSecond() && zoom2.isOn() || previewZoom.isOn() || originalZoom.isOn() ? (PersonalOptions.scrollZooms() ? "Scroll" : "Ctrl+scroll") + " = zoom  |  middle-drag = move  |  Ctrl+0 = normal size" : floating != null ? "Drag = move  |  corners keep the proportions, with Shift they don't"
                     : tool == Tool.SELECT ? "Drag = select  |  Ctrl+C = copy  |  Ctrl+V = paste"
                     : in3d() && tabbed
                     ? "Right-click = pick colour  |  shift-click = choose faces  |  arrow keys = turn"
@@ -1911,7 +2211,52 @@ public class PaintScreen extends Screen {
                     : "Right-click = pick colour  |  number keys = pieces  |  arrow keys = turn")
                     : tabbed
                     ? "Right-click = pick colour  |  1-6 = faces, shift = several, A = all"
-                    : "Right-click a pixel = pick its colour").withStyle(ChatFormatting.DARK_GRAY), middle, height - 10, 0xFFFFFFFF);
+                    : "Right-click a pixel = pick its colour";
+            if (!help.contains("= zoom") && floating == null) help += PersonalOptions.scrollZooms() ? "  |  Scroll = zoom" : "  |  Ctrl+scroll = zoom";
+            // up to the buttons on the right, which go down almost as far
+            int space = 2 * Math.min(middle, prevX - middle) - 8;
+            while (font.width(help) > space && help.contains("  |  ")) help = help.substring(help.indexOf("  |  ") + 5);
+            ctx.centeredText(font, Component.literal(help).withStyle(ChatFormatting.DARK_GRAY), middle, height - 10, 0xFFFFFFFF);
+        }
+        colors.drawMenu(ctx, font, mouseX, mouseY);
+        if (tutorial != null) tutorial.draw(ctx);
+    }
+
+    /** One of the 3D views that can be painted on. */
+    private void drawPaintable(GuiGraphicsExtractor ctx, QuadBatch behind, View view, int mouseX, int mouseY) {
+        behind.fill(view.x - 2, view.y - 2, view.x + view.size + 2, view.y + view.size + 2, Styles.line(0xFF000000));
+        behind.fill(view.x, view.y, view.x + view.size, view.y + view.size, 0xFF2A2F3A);
+        drawShape(clipped(ctx, view.x, view.y, view.size, 0), shape, pixels, view, true, mouseX, mouseY);
+    }
+
+    /** @param o where the face starts */
+    private void drawCanvas(QuadBatch batch, int o, int mouseX, int mouseY) {
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++) {
+                float x0 = canvasAtX(x), y0 = canvasAtY(y), x1 = canvasAtX(x + 1), y1 = canvasAtY(y + 1);
+                int p = pixels[o + y * N + x];
+                if ((p >>> 24) != 255) {
+                    float mx = canvasAtX(x + 0.5), my = canvasAtY(y + 0.5);
+                    batch.fill(x0, y0, x1, y1, 0xFF9A9A9A);
+                    batch.fill(x0, y0, mx, my, 0xFF6E6E6E);
+                    batch.fill(mx, my, x1, y1, 0xFF6E6E6E);
+                }
+                if ((p >>> 24) != 0) batch.fill(x0, y0, x1, y1, p);
+                if (trace && reference != null && (reference[o + y * N + x] >>> 24) != 0) batch.fill(x0, y0, x1, y1, traced(reference[o + y * N + x]));
+                // these don't end up anywhere on the block
+                if (block != null && !isUsed(x, y)) batch.fill(x0, y0, x1, y1, 0xC0202020);
+            }
+        if (cell * zoom.scale() >= 8) {
+            for (int i = 1; i < N; i++) {
+                batch.fill(canvasAtX(i), canvasAtY(0), canvasAtX(i) + 1, canvasAtY(N), 0x22000000);
+                batch.fill(canvasAtX(0), canvasAtY(i), canvasAtX(N), canvasAtY(i) + 1, 0x22000000);
+            }
+        }
+        if (mirror) batch.fill(canvasAtX(N / 2), canvasAtY(0), canvasAtX(N / 2) + 1, canvasAtY(N), 0x88FF00FF);
+        if (floating != null) return;
+        if (selection != null) outlineCells(batch, selection.x1, selection.y1, selection.x2, selection.y2, 0xFF55DDFF);
+        int[] hover = canvasCell(mouseX, mouseY);
+        if (hover != null) outlineCells(batch, hover[2], hover[3], hover[2] + cursorSize(), hover[3] + cursorSize(), 0xFFFFFF00);
     }
 
     /** Which faces are chosen. @return where the text ends */

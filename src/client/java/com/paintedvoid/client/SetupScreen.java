@@ -1,5 +1,6 @@
 package com.paintedvoid.client;
 
+import com.paintedvoid.client.style.StyleScreen;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
@@ -11,15 +12,14 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.layouts.LinearLayout;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 import java.util.Arrays;
 
-/** Opens once when the game starts, to choose what unpainted things look like. */
+/** Opens once when the game starts, to choose what unpainted things look like, and then a style. */
 public class SetupScreen extends Screen {
     /** For automated tests and the like. */
-    private static final boolean SKIP = Arrays.asList(FabricLoader.getInstance().getLaunchArguments(false)).contains("--skip-onboarding");
+    static final boolean SKIP = Arrays.asList(FabricLoader.getInstance().getLaunchArguments(false)).contains("--skip-onboarding");
     private static final Look.Kind[] KINDS = {Look.Kind.ENTITY, Look.Kind.BLOCK, Look.Kind.ITEM};
     private static final int GAP = 12, MIN_COLUMN = 120, MAX_COLUMN = 160, MIN_PREVIEW = 60;
     /** The name, both buttons, and the space between them. */
@@ -65,7 +65,7 @@ public class SetupScreen extends Screen {
             scrolling.setScrollAmount(scrolled);
             scrolling.visitWidgets(this::addRenderableWidget);
         }
-        addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(width / 2 - 100, height - 27, 200, 20).build());
+        addRenderableWidget(Button.builder(Component.translatable("paintedvoid.setup.next"), b -> onClose()).bounds(width / 2 - 100, height - 27, 200, 20).build());
     }
 
     private LinearLayout panel(Look.Kind kind, int width, int previewHeight) {
@@ -97,7 +97,9 @@ public class SetupScreen extends Screen {
 
     @Override
     public void onClose() {
-        PersonalOptions.finishSetup();
-        minecraft.gui.setScreen(parent);
+        minecraft.gui.setScreen(new StyleScreen(title, this, () -> {
+            PersonalOptions.finishSetup();
+            minecraft.gui.setScreen(parent);
+        }));
     }
 }

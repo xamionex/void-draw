@@ -70,6 +70,9 @@ public final class PaintServer {
     /** What the mob wears, from players whose painting of its body is still on its way. */
     private final Map<UUID, Map<Identifier, PaintFiles.Painting>> layers = new HashMap<>();
 
+    /** The effects of paintings that are still on their way, too. */
+    private final Map<UUID, byte[]> effects = new HashMap<>();
+
     private static final int IMPORTS_PER_TICK = 20;
     private boolean importing;
     /** Paintings that were read already and still have to be brought in. */
@@ -77,12 +80,14 @@ public final class PaintServer {
 
     private static final class RunningImport {
         final UUID player;
+        final Path folder;
         final Deque<Map.Entry<Identifier, PaintFiles.Painting>> left;
         final List<String> broken;
         int count;
 
-        RunningImport(UUID player, Deque<Map.Entry<Identifier, PaintFiles.Painting>> left, List<String> broken) {
+        RunningImport(UUID player, Path folder, Deque<Map.Entry<Identifier, PaintFiles.Painting>> left, List<String> broken) {
             this.player = player;
+            this.folder = folder;
             this.left = left;
             this.broken = broken;
         }
@@ -204,6 +209,30 @@ public final class PaintServer {
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
             PaintedVoid.LOGGER.error("Could not save painting {}", key, e);
+        }
+    }
+
+    /** Empty if there are none. */
+    private static byte[] loadEffects(Path dir, Identifier key) {
+        Path file = PaintFiles.effects(dir, key);
+        try {
+            if (Files.exists(file) && Files.size(file) <= Payloads.MAX_EFFECT_BYTES) return Files.readAllBytes(file);
+        } catch (IOException e) {
+            PaintedVoid.LOGGER.warn("Could not read {}", file, e);
+        }
+        return new byte[0];
+    }
+
+    private void saveEffects(Identifier key, byte[] data) {
+        Path file = PaintFiles.effects(dir, key);
+        try {
+            if (data.length == 0) Files.deleteIfExists(file);
+            else {
+                Files.createDirectories(file.getParent());
+                Files.write(file, data);
+            }
+        } catch (IOException e) {
+            PaintedVoid.LOGGER.error("Could not save {}", file, e);
         }
     }
 
@@ -362,12 +391,14 @@ public final class PaintServer {
             posing.put(id, new Model(mob, mob.getDeltaMovement()));
             if (mob instanceof Creeper creeper) creeper.setSwellDir(-1); // or it keeps swelling on everyone's screen
         }
+        if (ServerPlayNetworking.canSend(player, Payloads.SyncEffects.ID)) ServerPlayNetworking.send(player, new Payloads.SyncEffects(key, loadEffects(dir, key)));
         ServerPlayNetworking.send(player, new Payloads.OpenPainter(key, mob == null ? -1 : mob.getId()));
     }
 
     private void stopPainting(UUID id) {
         active.remove(id);
         layers.remove(id);
+        effects.remove(id);
         Model model = posing.remove(id);
         if (model != null) model.mob.setDeltaMovement(model.movement);
     }
@@ -394,14 +425,14 @@ public final class PaintServer {
         importing = true;
         Importer importer = importer();
         Util.ioPool().execute(() -> {
-            Importer.Result result = new Importer.Result(new LinkedHashMap<>(), new ArrayList<>());
+            Importer.Result result = new Importer.Result(null, new LinkedHashMap<>(), new ArrayList<>());
             try {
                 result = importer.read(world);
             } catch (RuntimeException e) {
                 PaintedVoid.LOGGER.error("Could not import the paintings of {}", world, e);
             }
             Importer.Result done = result;
-            server.execute(() -> imports = new RunningImport(player.getUUID(), new ArrayDeque<>(done.paintings().entrySet()), done.broken()));
+            server.execute(() -> imports = new RunningImport(player.getUUID(), done.folder(), new ArrayDeque<>(done.paintings().entrySet()), done.broken()));
         });
     }
 
@@ -413,6 +444,7 @@ public final class PaintServer {
             // someone may have painted it in the meantime, and those always stay
             if (isPainted(next.getKey())) continue;
             finish(next.getKey(), next.getValue());
+            saveEffects(next.getKey(), loadEffects(imports.folder, next.getKey()));
             imports.count++;
         }
         if (!imports.left.isEmpty()) return;
@@ -504,14 +536,21 @@ public final class PaintServer {
         layers.computeIfAbsent(id, k -> new LinkedHashMap<>()).put(key, new PaintFiles.Painting(px.clone(), width, player.getName().getString()));
     }
 
+    /** The same for the effects. */
+    public void onSubmitEffects(ServerPlayer player, Identifier key, byte[] data) {
+        if (key.equals(active.get(player.getUUID()))) effects.put(player.getUUID(), data);
+    }
+
     public void onSubmit(ServerPlayer player, Identifier key, int width, int[] px) {
         UUID id = player.getUUID();
         if (!key.equals(active.get(id))) return; // not yours to paint
         Map<Identifier, PaintFiles.Painting> worn = layers.getOrDefault(id, Map.of());
+        byte[] changeable = effects.getOrDefault(id, new byte[0]);
         stopPainting(id);
         reservedBy.remove(key);
         if (PaintKeys.isRightSize(key, px.length, width)) {
             String name = player.getName().getString();
+            saveEffects(key, changeable);
             worn.forEach(this::finishChanged);
             // whoever only painted the wool didn't paint the sheep
             if (worn.isEmpty()) finish(key, new PaintFiles.Painting(px.clone(), width, name));

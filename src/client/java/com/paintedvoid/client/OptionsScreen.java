@@ -2,6 +2,8 @@ package com.paintedvoid.client;
 
 import com.paintedvoid.PaintOption;
 import com.paintedvoid.net.Payloads;
+import com.paintedvoid.client.style.StyleScreen;
+import com.paintedvoid.client.style.Tutorial;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractSliderButton;
@@ -23,10 +25,15 @@ public class OptionsScreen extends OptionsSubScreen {
     @Override
     protected void addOptions() {
         list.addHeader(Component.translatable("options.paintedvoid.personal"));
+        list.addSmall(StyleScreen.styleButton(150), StyleScreen.themeButton(150));
         for (Look.Kind kind : new Look.Kind[]{Look.Kind.ENTITY, Look.Kind.BLOCK, Look.Kind.ITEM}) addLook(kind);
-        Button setup = Button.builder(Component.translatable("options.paintedvoid.setup"), b -> minecraft.gui.setScreen(new SetupScreen(new OptionsScreen(lastScreen)))).width(310).build();
+        Button setup = Button.builder(Component.translatable("options.paintedvoid.setup"), b -> minecraft.gui.setScreen(new SetupScreen(new OptionsScreen(lastScreen)))).width(150).build();
         setup.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.setup.description")));
-        list.addBig(setup);
+        list.addSmall(setup, Tutorial.againButton(150, PersonalOptions.isTutorialDone(), () -> PersonalOptions.setTutorialDone(false)));
+        CycleButton<Boolean> scrolling = CycleButton.onOffBuilder(PersonalOptions.scrollZooms()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.scroll_zooms"),
+                (b, value) -> PersonalOptions.setScrollZooms(value));
+        scrolling.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.scroll_zooms.description")));
+        list.addBig(scrolling);
         CycleButton<Boolean> original = CycleButton.onOffBuilder(PersonalOptions.showOriginal()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.show_original"),
                 (b, value) -> PersonalOptions.setShowOriginal(value));
         original.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.show_original.description")));
@@ -35,6 +42,10 @@ public class OptionsScreen extends OptionsSubScreen {
                 (b, value) -> PersonalOptions.setShowOtherSide(value));
         otherSide.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.show_other_side.description")));
         list.addBig(otherSide);
+        CycleButton<Boolean> second = CycleButton.onOffBuilder(PersonalOptions.showSecondView()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.show_second_view"),
+                (b, value) -> PersonalOptions.setShowSecondView(value));
+        second.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.show_second_view.description")));
+        list.addBig(second);
         CycleButton<Boolean> view3d = CycleButton.onOffBuilder(PersonalOptions.view3d()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.view_3d"),
                 (b, value) -> PersonalOptions.setView3d(value));
         view3d.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.view_3d.description")));

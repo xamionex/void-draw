@@ -73,6 +73,27 @@ public final class Payloads {
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 
+    /** Effects of larger paintings stop being changeable, see PaintLayers in the client. */
+    public static final int MAX_EFFECT_BYTES = 512 * 1024;
+
+    /** Client -> server: the effects on a painting, so that they can still be changed later. Comes right before its pixels. Versions before 2.9.0 can't receive this or SyncEffects. */
+    public record SubmitEffects(Identifier key, byte[] data) implements CustomPacketPayload {
+        public static final Type<SubmitEffects> ID = id("submit_effects");
+        public static final StreamCodec<RegistryFriendlyByteBuf, SubmitEffects> CODEC = StreamCodec.ofMember(
+                (p, buf) -> { buf.writeIdentifier(p.key); buf.writeByteArray(p.data); },
+                buf -> new SubmitEffects(buf.readIdentifier(), buf.readByteArray(MAX_EFFECT_BYTES)));
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    /** Server -> client: the same, right before the painter opens. Empty without effects. */
+    public record SyncEffects(Identifier key, byte[] data) implements CustomPacketPayload {
+        public static final Type<SyncEffects> ID = id("sync_effects");
+        public static final StreamCodec<RegistryFriendlyByteBuf, SyncEffects> CODEC = StreamCodec.ofMember(
+                (p, buf) -> { buf.writeIdentifier(p.key); buf.writeByteArray(p.data); },
+                buf -> new SyncEffects(buf.readIdentifier(), buf.readByteArray(MAX_EFFECT_BYTES)));
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
     /** Never sent. It tells the server that this player's version can paint what mobs wear. */
     public record MobLayers() implements CustomPacketPayload {
         public static final Type<MobLayers> ID = id("mob_layers");

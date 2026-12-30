@@ -1,5 +1,6 @@
 package com.paintedvoid.client;
 
+import com.paintedvoid.client.style.Styles;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -15,23 +16,33 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** The effects on a painting with their settings, and buttons to add and delete them. Adding one shows all kinds in place of the list. */
+/** The effects on what's being edited with their settings, and buttons to add and delete them. Adding one shows all kinds in place of the list. */
 final class EffectsPanel {
+    /** The painting that they're on. */
+    interface Painting {
+        /** The ones on what's being edited. */
+        List<PaintEffect> effects();
+        boolean canAdd();
+        void add(PaintEffect effect);
+        void change(int index, PaintEffect effect);
+        void delete(int index);
+    }
+
     static final int WIDTH = 148;
     /** What the painter has to leave free on its right side. */
     static final int SPACE = WIDTH + 12;
     private static final int SLIDER = 17, TITLE = 13, BUTTON = 16, MAX = 16;
 
     private final List<PaintEffect> effects = new ArrayList<>();
-    private final Consumer<List<PaintEffect>> change;
+    private final Painting painting;
     private int selected = -1;
     private boolean picking;
     private double scroll;
     private Button newButton, deleteButton;
     private Rows rows;
 
-    EffectsPanel(Consumer<List<PaintEffect>> change) {
-        this.change = change;
+    EffectsPanel(Painting painting) {
+        this.painting = painting;
     }
 
     void hide() {
@@ -51,11 +62,15 @@ final class EffectsPanel {
         rows.setScrollAmount(scroll);
     }
 
-    /** What they did stays on the painting, but they can't be changed any more. */
-    void clear() {
+    /** Other sides have other effects, and undo can change them too. */
+    void update() {
+        List<PaintEffect> now = painting.effects();
+        if (now.equals(effects)) return;
         effects.clear();
-        selected = -1;
+        effects.addAll(now);
+        selected = Math.min(selected < 0 ? effects.size() : selected, effects.size() - 1);
         fill();
+        if (rows != null) rows.setScrollAmount(rows.scrollAmount());
     }
 
     boolean contains(double mx, double my) { return rows != null && rows.isMouseOver(mx, my); }
@@ -63,7 +78,7 @@ final class EffectsPanel {
     private void refresh() {
         if (rows == null) return;
         newButton.setMessage(Component.literal(picking ? "Cancel" : rows.getWidth() < WIDTH ? "New" : "New Effect"));
-        newButton.active = picking || effects.size() < MAX;
+        newButton.active = picking || effects.size() < MAX && painting.canAdd();
         deleteButton.active = !picking && selected >= 0;
     }
 
@@ -83,20 +98,22 @@ final class EffectsPanel {
     }
 
     private void add(PaintEffect.Kind kind) {
-        effects.add(PaintEffect.of(kind));
+        painting.add(PaintEffect.of(kind));
+        picking = false;
+        effects.clear();
+        effects.addAll(painting.effects());
         selected = effects.size() - 1;
-        pick(false);
-        rows.setScrollAmount(rows.maxScrollAmount());
-        change.accept(effects);
+        fill();
+        if (rows != null) rows.setScrollAmount(rows.maxScrollAmount());
     }
 
     private void delete() {
+        painting.delete(selected);
         effects.remove(selected);
         // the next one, so that several can be deleted in a row
         selected = Math.min(selected, effects.size() - 1);
         fill();
         rows.setScrollAmount(rows.scrollAmount());
-        change.accept(effects);
     }
 
     private void select(int index) {
@@ -120,7 +137,7 @@ final class EffectsPanel {
         @Override public int getRowWidth() { return getWidth() - 7; }
         @Override protected int scrollBarX() { return getRight() - 6; }
         @Override protected void extractListSeparators(GuiGraphicsExtractor ctx) {}
-        @Override protected void extractListBackground(GuiGraphicsExtractor ctx) { ctx.fill(getX(), getY(), getRight(), getBottom(), 0x60000000); }
+        @Override protected void extractListBackground(GuiGraphicsExtractor ctx) { ctx.fill(getX(), getY(), getRight(), getBottom(), Styles.panel(0x60000000)); }
 
         @Override
         public void extractWidgetRenderState(GuiGraphicsExtractor ctx) {
@@ -128,7 +145,7 @@ final class EffectsPanel {
             if (!children().isEmpty()) return;
             Font font = Minecraft.getInstance().font;
             int y = getY() + 5;
-            for (var line : font.split(Component.literal("Effects change what you see on the canvas, or only what's selected. They stay changeable until you paint again."), getWidth() - 10)) {
+            for (var line : font.split(Component.literal("Effects change what you see on the canvas, or only what's selected. You can still change them when you paint this again."), getWidth() - 10)) {
                 if (y + 9 > getBottom()) break;
                 ctx.text(font, line, getX() + 5, y, 0xFFAAAAAA, false);
                 y += 10;
@@ -154,7 +171,7 @@ final class EffectsPanel {
                 int setting = i;
                 widgets.add(new SettingSlider(rows.getRowWidth() - 8, effect.kind().settings.get(i), effect.values().get(i), value -> {
                     effects.set(index, effects.get(index).with(setting, value));
-                    change.accept(effects);
+                    painting.change(index, effects.get(index));
                 }));
             }
         }
@@ -173,9 +190,9 @@ final class EffectsPanel {
         public void extractContent(GuiGraphicsExtractor ctx, boolean hovered) {
             int x = getX() + 1, y = getY();
             if (!isKind()) {
-                int color = index == selected ? 0xFFFFFF55 : hovered ? 0xFFAAAAAA : 0xFF555555;
+                int color = index == selected ? Styles.mark(0xFFFFFF55) : hovered ? Styles.text(0xFFAAAAAA) : Styles.line(0xFF555555);
                 ctx.fill(getX(), y, getX() + getWidth(), y + getHeight() - 1, color);
-                ctx.fill(getX() + 1, y + 1, getX() + getWidth() - 1, y + getHeight() - 2, 0xFF20242E);
+                ctx.fill(getX() + 1, y + 1, getX() + getWidth() - 1, y + getHeight() - 2, Styles.solid(0xFF20242E));
                 ctx.text(Minecraft.getInstance().font, Component.literal(index + 1 + ". " + effects.get(index).kind().title), getX() + 4, y + 3, index == selected ? 0xFFFFFF55 : 0xFFFFFFFF);
                 x = getX() + 4;
                 y += TITLE;

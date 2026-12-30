@@ -1,6 +1,7 @@
 package com.paintedvoid.client;
 
 import com.paintedvoid.PaintedVoid;
+import com.paintedvoid.client.style.Styles;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
@@ -12,8 +13,8 @@ import java.util.Properties;
 /** What only matters for the player at this computer, in every world. */
 public final class PersonalOptions {
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("paintedvoid.properties");
-    private static final String SHOW_ORIGINAL = "show_original", SHOW_OTHER_SIDE = "show_other_side", SEPARATE_FACES = "separate_faces", VIEW_3D = "view_3d", SETUP_DONE = "setup_done";
-    private static boolean showOriginal = true, showOtherSide, separateFaces = true, view3d = true, setupDone;
+    private static final String SHOW_ORIGINAL = "show_original", SHOW_OTHER_SIDE = "show_other_side", SHOW_SECOND_VIEW = "show_second_view", SEPARATE_FACES = "separate_faces", VIEW_3D = "view_3d", SETUP_DONE = "setup_done", TUTORIAL_DONE = "tutorial_done", SCROLL_ZOOMS = "scroll_zooms";
+    private static boolean showOriginal = true, showOtherSide, showSecondView, separateFaces = true, view3d = true, scrollZooms, setupDone, tutorialDone;
 
     private static final Look[] LOOKS = new Look[Look.Kind.values().length];
 
@@ -39,6 +40,14 @@ public final class PersonalOptions {
         save();
     }
 
+    /** Does the painter have two views of 3D shapes that can be painted on? */
+    static boolean showSecondView() { return showSecondView; }
+
+    static void setShowSecondView(boolean value) {
+        showSecondView = value;
+        save();
+    }
+
     /** Does the painter start without the faces that look different from the sides? */
     static boolean separateFaces() { return separateFaces; }
 
@@ -52,6 +61,22 @@ public final class PersonalOptions {
 
     static void setView3d(boolean value) {
         view3d = value;
+        save();
+    }
+
+    /** Does scrolling zoom, and only change the size of the brush with Ctrl? Normally it's the other way round. */
+    static boolean scrollZooms() { return scrollZooms; }
+
+    static void setScrollZooms(boolean value) {
+        scrollZooms = value;
+        save();
+    }
+
+    /** Has this player finished or skipped the tutorial of the painter? */
+    static boolean isTutorialDone() { return tutorialDone; }
+
+    static void setTutorialDone(boolean value) {
+        tutorialDone = value;
         save();
     }
 
@@ -86,23 +111,33 @@ public final class PersonalOptions {
             saved.load(in);
             showOriginal = Boolean.parseBoolean(saved.getProperty(SHOW_ORIGINAL, "true"));
             showOtherSide = Boolean.parseBoolean(saved.getProperty(SHOW_OTHER_SIDE, "false"));
+            showSecondView = Boolean.parseBoolean(saved.getProperty(SHOW_SECOND_VIEW, "false"));
             separateFaces = Boolean.parseBoolean(saved.getProperty(SEPARATE_FACES, "true"));
             for (Look.Kind kind : Look.Kind.values()) LOOKS[kind.ordinal()] = Look.byId(saved.getProperty(kind.id(), ""), kind.byDefault);
             setupDone = Boolean.parseBoolean(saved.getProperty(SETUP_DONE, "false"));
+            tutorialDone = Boolean.parseBoolean(saved.getProperty(TUTORIAL_DONE, "false"));
+            scrollZooms = Boolean.parseBoolean(saved.getProperty(SCROLL_ZOOMS, "false"));
+            SavedColors.read(saved);
+            Styles.read(saved);
             view3d = Boolean.parseBoolean(saved.getProperty(VIEW_3D, "true"));
         } catch (IOException | IllegalArgumentException e) {
             PaintedVoid.LOGGER.warn("Could not read {}", FILE, e);
         }
     }
 
-    private static void save() {
+    public static void save() {
         Properties saved = new Properties();
         saved.setProperty(SHOW_ORIGINAL, String.valueOf(showOriginal));
         saved.setProperty(SHOW_OTHER_SIDE, String.valueOf(showOtherSide));
+        saved.setProperty(SHOW_SECOND_VIEW, String.valueOf(showSecondView));
         saved.setProperty(SEPARATE_FACES, String.valueOf(separateFaces));
         saved.setProperty(SETUP_DONE, String.valueOf(setupDone));
+        saved.setProperty(TUTORIAL_DONE, String.valueOf(tutorialDone));
+        saved.setProperty(SCROLL_ZOOMS, String.valueOf(scrollZooms));
         saved.setProperty(VIEW_3D, String.valueOf(view3d));
         for (Look.Kind kind : Look.Kind.values()) saved.setProperty(kind.id(), look(kind).id());
+        SavedColors.write(saved);
+        Styles.write(saved);
         try {
             Files.createDirectories(FILE.getParent());
             try (var out = Files.newBufferedWriter(FILE)) {

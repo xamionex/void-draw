@@ -24,13 +24,25 @@ final class CustomLooks {
     /** Changes with every new drawing. */
     static int version() { return version; }
 
-    static void set(int number, int[] pixels) {
+    /** What can still be changed about it, see PaintLayers. */
+    static byte[] effects(int number) {
+        try {
+            return Files.exists(effectsFile(number)) ? Files.readAllBytes(effectsFile(number)) : new byte[0];
+        } catch (IOException e) {
+            PaintedVoid.LOGGER.warn("Could not read {}", effectsFile(number), e);
+            return new byte[0];
+        }
+    }
+
+    static void set(int number, int[] pixels, byte[] effects) {
         PIXELS[number - 1] = pixels.clone();
         changed();
         try (NativeImage img = new NativeImage(N, N, false)) {
             for (int i = 0; i < pixels.length; i++) img.setPixel(i % N, i / N, pixels[i]);
             Files.createDirectories(FOLDER);
             img.writeToFile(file(number));
+            if (effects.length > 0) Files.write(effectsFile(number), effects);
+            else Files.deleteIfExists(effectsFile(number));
         } catch (IOException e) {
             PaintedVoid.LOGGER.error("Could not save {}", file(number), e);
         }
@@ -53,6 +65,8 @@ final class CustomLooks {
         version++;
         LookUniforms.updateSheet();
     }
+
+    private static Path effectsFile(int number) { return FOLDER.resolve("custom_" + number + ".effects"); }
 
     private static Path file(int number) { return FOLDER.resolve("custom_" + number + ".png"); }
 }

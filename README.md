@@ -1,47 +1,148 @@
 # Void Paint
 
-A Minecraft mod (Fabric, **Minecraft 26.4.1**) where the world starts out empty and you and your friends paint it back in.
+A Fabric mod for **Minecraft 26.4 and 26.4.1**.  
+The world starts out empty, and you and your friends paint it back in.
 
-This is a port of [xuemetic/void-draw](https://github.com/xuemetic/void-draw), which is for Minecraft 1.21.5. Up to version 2.8.1, this port was called Void Draw too.
+This is a port of [xuemetic/void-draw](https://github.com/xuemetic/void-draw), which is for Minecraft 1.21.5.  
+Up to version 2.8.1, this port was called Void Draw too.
 
-![Painting the Dirt block, with earlier faces on the left](screenshots/painting-dirt.png)
+![Painting the Dirt block, with earlier faces on the left](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/painting-dirt.png)
 
-Every block is a purple and black checkerboard, mobs and boats look like an end portal, items and armour like the world border, and liquids are invisible. When you first start the game with it, you choose how all of that looks, or draw it yourself. The first time anyone breaks a block, picks up an item, touches a liquid, puts on armour, or meets a mob or boat that nobody has painted yet, a paint editor opens. Whatever you paint becomes how **every** one of those looks, for everyone. While you paint, the others see **\<Drawing>** above your name. Mobs, boats, armour, shields, beds and small blocks like torches and lanterns are painted in 3D, straight onto their real shape, and flowers and crops on a single canvas. Other blocks are painted in 3D too, and **3D view** below the tools switches to a flat canvas for one face at a time. Doors and tall plants like sunflowers have separate paintings for their top and bottom, and so do the helmet, chestplate, leggings and boots of worn armour. If a plant has several parts, like the flower and the stem of a sunflower, you can choose one above the canvas, just like with mobs. Later, press **K** (changeable in Controls) to re-paint the mob or boat you are looking at, the item in your hand, or the block you are looking at when your hand is empty.
+At first, every block is a purple and black checkerboard.  
+Mobs and boats look like an end portal, items and armour look like the world border, and you can't see liquids at all.  
+If you'd rather have something else, you can change these looks when you first start the game, or draw your own.
 
-![A house, trees, a pond and animals that were all painted](screenshots/painted-world.png)
+The painter opens the first time anyone breaks a block, picks up an item, touches a liquid, puts on armour, or meets a mob or boat that nobody has painted yet.  
+What you paint there is how every one of them looks from then on, for everyone.  
+The others see **\<Drawing>** above your name while you're at it.
 
-Above the canvas you choose the faces that are painted together. Click one to select only that one, or **Shift**-click several, there or on the block itself. In 3D you can also paint on any other face, which only changes that one.
+If you want to paint something again later, press **K** (you can change the key in Controls).  
+It opens the painter for the mob or boat you're looking at, or else the item in your hand.  
+With an empty hand, you get the block you're looking at.
 
-![Painting the sides of a log in 3D](screenshots/painter.png)
+![A house, trees, a pond and animals that were all painted](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/painted-world.png)
 
-Some mobs wear something on top of their body: the wool of sheep, the outside of slimes, the clothes of drowned, strays, bogged and frostbites, the markings of horses, the patterns of tropical fish and the collars of pets. They're painted together with the mob and can be chosen above the canvas like its head and legs. When all parts are shown, a button in the corner hides them, so you can paint the sheep below its wool. Dyed sheep color what you painted, and white ones show it exactly like that.
+## Painting in 3D
 
-![Painting a sheep, with a button to hide its wool](screenshots/painting-wool.png)
+You paint most things in 3D, right on their real shape.  
+That goes for mobs, boats, armour, shields, beds, small blocks like torches and lanterns, and normal blocks too.  
+If you'd rather paint a normal block on a flat canvas, one face at a time, use the 3D view button below the tools.  
+Flowers and crops always have a single flat canvas.
 
-**Later** closes the painter for now. **Let someone else do this** leaves it to the others: you can't paint that block, item or mob for 2 minutes.
+![Painting the sides of a log in 3D](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/painter.png)
 
-Scroll to change the size of the brush. Below the tools are the settings of the one you're using:
+The buttons above the canvas choose which faces of a block you paint together.  
+Click one to select only that face, or Shift-click to select several.  
+You can also click the faces on the block itself.  
+In 3D, you can paint on a face that isn't selected as well, and then only that one changes.
 
-- **Vary** gives every pixel a slightly different color, for the brushes, the spray and the fill tool.
-- **Soft** is a round brush with smooth edges that blend into what's already there. With a low **Cover**, black and white add shading.
-- **Spray** hits random pixels for as long as you hold the button. **Amount** sets how many.
-- **Fill** also goes over similar colors if you raise its **Spread**.
+Doors and tall plants like sunflowers have separate paintings for their top and bottom.  
+When you wear armour, the helmet, chestplate, leggings and boots each have their own too.  
+If a plant has several parts, like the flower and the stem of a sunflower, you can pick one above the canvas, and the same goes for the head or legs of a mob.
 
-**New Effect** on the right puts effects on what you're editing, or only on what's selected: Hue Shift, Invert, Tint, Noise, Blur, Bevel, Move and 10 more. They work one after the other and you can still change their settings, until you paint again or go on to another side. Undo takes them back. In small windows, the **Effects** button switches between them and the preview.
+Some mobs wear something on top of their body, like the wool of a sheep.  
+Slimes have their outside, drowned, strays, bogged and frostbites have clothes, horses have markings, tropical fish have patterns, and pets have collars.  
+You paint these together with the mob, and you can pick them above the canvas as well.  
+While all parts are shown, a button in the corner hides the outer ones, so you can get to the sheep below its wool.  
+White sheep look exactly like you painted them, and dyed ones add their color to it.
 
-![A chest with an effect](screenshots/effects.png)
+With the 2nd view button below a 3D shape, you see the shape twice and can paint on both.  
+Each view has its own angle and zoom, and its own buttons for hiding parts, so you can have the sheep with its wool in one and without it in the other.
 
-With the Select tool, drag a box over some pixels, press **Ctrl+C**, then **Ctrl+V** and drag them to where they should go. What you copied stays there for the next things you paint. Without a selection, Ctrl+C copies the whole face.
+![Painting a sheep in two views, one with its wool and one without](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/painting-wool.png)
 
-This uses the clipboard of your computer, so you can also copy a picture in any other program, or a picture file, and paste it here. Pictures from outside that are too big are pixelized until they fit. Drag the picture to move it and the dots around it to resize it. The corners keep its proportions unless you hold **Shift**. You can also scroll, with **Shift** for only the width and **Ctrl** for only the height. **Enter** or a click next to it pastes it, and **Esc** takes it away again. What you copy here can be pasted in other programs too.
+## Tools
 
-![A pasted picture with dots to resize it](screenshots/pasting.png)
+Scroll to change the size of your brush, and hold **Ctrl** while scrolling to zoom in, up to 800%.  
+Zooming works on the canvas and the 3D shape, and also on the preview, the other side and the original.  
+You can drag a zoomed view around with the middle mouse button, and **Ctrl+0** takes it back to normal.  
+If you zoom more often than you change the brush, there's an option that swaps the two.
 
-The history on the left has the faces of everything that was painted in this world, newest first. Search for one by its name. Click it, then **Copy**, and put it on what you are painting with **Ctrl+V**. **Delete** only takes it off your list, the painting stays in the world. In small windows, the History button switches between the list and the tools.
+To pick a color, right-click or middle-click a pixel.
 
-Below the preview you see how it normally looks, turned the same way. Right-click it to pick a color. **Original** hides it. For mobs, armour and other 3D shapes, **Other side** also shows your painting from behind.
+### Colors
 
-![Painting a cow](screenshots/painting-mob.png)
+Below the palette are the last colors you used, and below those is a place for your own.  
+Click the **+** to save the color you're using.  
+There's always room for one more, and you have them in every world.
+
+Right-click a saved color to edit, favorite or delete it.  
+Middle-click deletes it right away, unless it's a favorite.  
+While you're editing one, it changes together with the current color until you press **Enter**, or **Esc** if you want the old one back.  
+Favorites get a yellow corner and move to the front.  
+To swap two colors, drag one onto the other.  
+In small windows, the My Colors button shows them in place of the palette.
+
+![Saved colors, with the menu of one of them](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/colors.png)
+
+### All tools
+
+| Tool | Key | What it does |
+|---|---|---|
+| Brush | B | Paints with hard edges. |
+| Soft | G | A round brush with smooth edges that blend into what's already there.<br>Set its Cover low and use black and white for shading. |
+| Spray | R | Hits random pixels for as long as you hold the button.<br>Amount sets how many. |
+| Eraser | E | Makes pixels clear. |
+| Fill | F | Raise its Spread to fill similar colors too. |
+| Picker | Q | Picks the color you click, then goes back to the brush. |
+| Select | S | For copying and for effects on one area. |
+
+The settings of the tool you're using are below the tools.  
+Both brushes, the spray and the fill tool also have Vary, which makes every pixel a slightly different color.
+
+### Copy and paste
+
+Drag a box over some pixels with the Select tool, press **Ctrl+C**, then **Ctrl+V**, and drag the copy where you want it.  
+If nothing is selected, Ctrl+C copies the whole face.  
+You can still paste it when you paint the next thing.
+
+You can also copy a picture or a picture file on your computer and paste it here, or paste what you copied here in another program.  
+Pictures that are too big are pixelized until they fit.
+
+![A pasted picture with dots to resize it](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/pasting.png)
+
+Before it's painted on, you can drag the picture around and resize it with the dots at its edges.  
+The corners keep its proportions unless you hold **Shift**.  
+Scrolling resizes it too.  
+Hold **Shift** to change only the width, or **Ctrl** with the mouse over the picture to change only the height.  
+Press **Enter** or click next to it when you're happy with it, or **Esc** to get rid of it.
+
+### Effects
+
+New Effect on the right adds an effect to what you're editing, or only to the selected area.  
+There are 17 of them, including Hue Shift, Invert, Tint, Noise, Blur, Bevel and Move.  
+If you add several, they work one after the other.  
+They stay separate from what you painted, so you can still change or delete them later, even after you paint over them.  
+That also works when you or someone else paints the same thing again another day.  
+The list shows the ones on the side you're editing.
+
+![A chest with an effect](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/effects.png)
+
+### History and original
+
+The history on the left has every face that was painted in this world, with the newest ones first, and you can search it by name.  
+To use one again, click it, press Copy, and paste it with **Ctrl+V**.  
+Delete only takes it off your own list, so the painting stays in the world for everyone.
+
+Below the preview, you can see how the thing you're painting normally looks, turned the same way.  
+You can pick colors from it too.  
+The Original button hides it, and for mobs, armour and other 3D shapes, Other side shows your painting from behind.
+
+![Painting a cow](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/painting-mob.png)
+
+In small windows, the History button switches between the history and the tools, and the Effects button switches between the effects and the preview.
+
+### Leaving things out
+
+Later closes the painter for now.  
+Let someone else do this leaves the block, item or mob to the others, and you can't paint it yourself for 2 minutes.
+
+## Tutorial
+
+The first time you paint, the painter asks if you want a short tutorial of its main features.  
+If you skip it and change your mind, there's a button for it in the options.
+
+![A step of the tutorial, which explains the tools](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/tutorial.png)
 
 ## Options
 
@@ -49,43 +150,77 @@ Open the pause menu and click **Void Paint...**, or use the settings button in [
 
 These are only for you:
 
-- **On Empty Texture for Entity** (End Portal), **Block** (Missing Texture) and **Item** (World Border (Blue)): what mobs and boats, blocks, and items and worn armour look like where they have no painting. Choose from Invisible, which always matches the sky behind it, Sky (Day), Sky (Night), Void, End Portal, Missing Texture, World Border (Blue, Red or Green) and Custom 1, 2 and 3. With a custom one, the **Draw Custom** button below the option opens the painter to draw it. Pixels that you leave clear show the sky on blocks and mobs, and nothing on items.
-- **Run Setup Again**: opens what you saw when you first started the game, with a preview of all three.
+- **Style** (Minecraft) and **Theme** (Dark): how the screens of this mod look.  
+  You can choose from Minecraft, Modern, Sleek, Glass, Retro, Neon and High Contrast.  
+  Minecraft follows your resource packs, so it gets dark if you use a dark one.  
+  All the others have a dark and a light theme.
+- **On Empty Texture for Entity** (End Portal), **Block** (Missing Texture) and **Item** (World Border (Blue)): what mobs and boats, blocks, and items and worn armour look like where they have no painting.  
+  Choose from Invisible, which always matches the sky behind it, Sky (Day), Sky (Night), Void, End Portal, Missing Texture, World Border (Blue, Red or Green) and Custom 1, 2 and 3.  
+  To draw a custom one, use the Draw Custom button below the option.  
+  Where you leave it clear, blocks and mobs show the sky and items show nothing.
+- **Run Setup Again**: opens the setup from the first start again, where you can preview all three looks and then choose a style.
+- **Show Tutorial Again**: you get the tutorial again with the next thing you paint.
+- **Scroll Is Zoom, Ctrl+Scroll Is Size** (off): scroll to zoom, and hold Ctrl to change the size of the brush.
 - **Show Original** (on): shows the normal look of what you paint below the preview.
 - **Show Other Side** (off): also shows mobs, armour and other 3D shapes from the other side.
-- **Paint Blocks in 3D** (on): blocks are painted on their 3D shape instead of a flat canvas. The painter has a button for it too.
-- **Deselect Top/Front When It's Different** (on): if the top, bottom or front of a block looks different from its sides, the painter starts with only the sides selected. You can paint the others separately then.
+- **Show 2nd View** (off): shows 3D shapes twice, and you can paint on both.
+- **Paint Blocks in 3D** (on): blocks are painted on their 3D shape instead of a flat canvas.  
+  There's a button for it in the painter too.
+- **Deselect Top/Front When It's Different** (on): if the top, bottom or front of a block looks different from its sides, the painter starts with only the sides selected.  
+  You can paint the others separately then.
 
-![Unpainted blocks as a checkerboard, mobs as an end portal, and items and armour as a world border](screenshots/looks.png)
+![Unpainted blocks as a checkerboard, mobs as an end portal, and items and armour as a world border](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/looks.png)
 
-![The setup, with previews of a mob, a block and an item](screenshots/setup.png)
+![The setup, with previews of a mob, a block and an item](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/setup.png)
 
-![The options, with a button to draw Custom 1](screenshots/options.png)
+![Choosing a style in the setup](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/styles.png)
 
-The others are different in each world. Only the host and operators can change them, here or with `/paintedvoid option`:
+![A cow in the Modern style](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/painter-modern.png)
+
+![The options, with a button to draw Custom 1](https://raw.githubusercontent.com/xamionex/void-paint/refs/heads/main/screenshots/options.png)
+
+Every world has its own settings for the rest.  
+Only the host and operators can change them, here or with `/paintedvoid option`:
 
 - **Invulnerable While Drawing** (on): players can't be hurt while they have the painter open.
-- **Must Draw Mobs** (on): the painter opens when a player and a mob hurt each other, and the first time a player looks at a mob up close. After that, look at it and press **K**. Mobs hold still while they are drawn. All of the mob options also count for boats.
+- **Must Draw Mobs** (on): the painter opens when a player and a mob hurt each other, and the first time a player looks at a mob up close.  
+  After that, they have to look at it and press **K**.  
+  Mobs hold still while someone draws them.  
+  All of the mob options also count for boats.
 - **Mobs Invulnerable While Drawn** (on): nobody can hurt a mob while someone is drawing it.
 - **Hide Unpainted Blocks** (on): turn it off to give unpainted blocks, items, liquids and armour their normal look.
 - **Hide Unpainted Mobs** (on): the same for mobs, when they must be drawn.
-- **Required Match: Colors** (off): how close the colors of a painting have to be to the original, in about the same places. Single pixels don't matter.
-- **Required Match: Outlines** (off): how close the shape of a painting has to be to the original, and its strongest lines. They can be a few pixels off. For whole blocks that's lines like the spots of an ore, for items, mobs and other shapes mostly which parts are painted.
+- **Required Match: Colors** (off): how close the colors of a painting have to be to the original, in about the same places.  
+  Single pixels don't matter.
+- **Required Match: Outlines** (off): how close the shape of a painting has to be to the original, and its strongest lines.  
+  They can be a few pixels off.  
+  For whole blocks, this is about lines like the spots of an ore.  
+  For items, mobs and other shapes, it's mostly about which parts are painted.
 
-With a required match, the painter shows how close you are, and **Done** works once you reach the percentages. 60% is a good start.
+If you set a required match, the painter shows how close you are, and you can press Done once you reach the percentages.  
+60% is a good start.
 
 ## Paintings of other worlds
 
-The host can bring over the paintings of another world: open the options, click **Import Paintings** and choose the world they're from. Everything that's painted already stays as it is, and the other world keeps its paintings. On a server, copy the `paintedvoid` folder of the other world into the folder of the server's world first, and call it `paintedvoid_import`.
+If you're the host, you can bring over the paintings of another world.  
+Open the options, click Import Paintings and choose the world they're from.  
+Anything you've already painted here stays as it is, and the other world keeps its paintings.
+
+On a server, copy the `paintedvoid` folder of the other world into the folder of the server's world first, and call it `paintedvoid_import`.
 
 ## How to install
 
-1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1**.
+1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1** or 26.4.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-paint-2.8.2+26.4.1.jar`** from the [latest release](../../releases/latest)
-   - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for 26.4.1
-3. Start Minecraft with the **Fabric 26.4.1** profile. The setup opens on the title screen once. The program argument `--skip-onboarding` turns it off.
+   - **`void-paint-2.9.0+26.4.1.jar`** from the [latest release](../../releases/latest)
+   - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for your version of Minecraft
+3. Start Minecraft with the **Fabric** profile.  
+   The setup opens once on the title screen.  
+   To turn it off, along with the tutorial, start the game with the program argument `--skip-onboarding`.
 
-It works with [Sodium](https://modrinth.com/mod/sodium) 0.9 too. With [Iris](https://modrinth.com/mod/iris) 1.12, unpainted things keep their looks in shader packs and get the light and shadows of the pack. Invisible things then have the color of the sky, but clouds don't show through them.
+It also works with [Sodium](https://modrinth.com/mod/sodium) 0.9.  
+With [Iris](https://modrinth.com/mod/iris) 1.12, unpainted things keep their looks in shader packs and get the light and shadows of the pack.  
+Invisible things then have the color of the sky, but clouds don't show through them.
 
-To play together, everyone needs the mod installed. Worlds from the 1.21.5 version keep their paintings.
+To play together, everyone needs the mod installed.  
+Worlds from the 1.21.5 version keep their paintings.

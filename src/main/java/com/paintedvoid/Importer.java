@@ -43,7 +43,8 @@ final class Importer {
         if (Files.isDirectory(folder)) worlds.put(name, folder);
     }
 
-    record Result(Map<Identifier, PaintFiles.Painting> paintings, List<String> broken) {}
+    /** @param folder where the paintings are, or null */
+    record Result(Path folder, Map<Identifier, PaintFiles.Painting> paintings, List<String> broken) {}
 
     /** Things from mods that aren't here can't be painted. */
     private boolean exists(Identifier key) {
@@ -70,6 +71,6 @@ final class Importer {
     Result read(String world) {
         List<String> broken = new ArrayList<>();
         Path folder = worlds.get(world);
-        return new Result(folder == null ? Map.of() : PaintFiles.read(folder, missing(folder), broken), broken);
+        return new Result(folder, folder == null ? Map.of() : PaintFiles.read(folder, missing(folder), broken), broken);
     }
 }

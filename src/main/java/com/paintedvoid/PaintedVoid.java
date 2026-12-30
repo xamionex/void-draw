@@ -47,6 +47,8 @@ public class PaintedVoid implements ModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(Payloads.ArmorPieces.ID, Payloads.ArmorPieces.CODEC);
         PayloadTypeRegistry.serverboundPlay().registerLarge(Payloads.SubmitPaint.ID, Payloads.SubmitPaint.CODEC, Payloads.MAX_BYTES);
         PayloadTypeRegistry.serverboundPlay().registerLarge(Payloads.SubmitLayer.ID, Payloads.SubmitLayer.CODEC, Payloads.MAX_BYTES);
+        PayloadTypeRegistry.serverboundPlay().registerLarge(Payloads.SubmitEffects.ID, Payloads.SubmitEffects.CODEC, Payloads.MAX_EFFECT_BYTES + 1024);
+        PayloadTypeRegistry.clientboundPlay().register(Payloads.SyncEffects.ID, Payloads.SyncEffects.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Payloads.MobLayers.ID, Payloads.MobLayers.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.PaintMob.ID, Payloads.PaintMob.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.Busy.ID, Payloads.Busy.CODEC);
@@ -94,6 +96,9 @@ public class PaintedVoid implements ModInitializer {
         });
         ServerPlayNetworking.registerGlobalReceiver(Payloads.SubmitLayer.ID, (payload, ctx) -> {
             if (paintServer != null) paintServer.onSubmitLayer(ctx.player(), payload.key(), payload.width(), payload.pixels());
+        });
+        ServerPlayNetworking.registerGlobalReceiver(Payloads.SubmitEffects.ID, (payload, ctx) -> {
+            if (paintServer != null) paintServer.onSubmitEffects(ctx.player(), payload.key(), payload.data());
         });
         ServerPlayNetworking.registerGlobalReceiver(Payloads.Repaint.ID, (payload, ctx) -> {
             if (paintServer != null) paintServer.onRepaint(ctx.player(), payload.key());

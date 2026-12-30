@@ -101,6 +101,7 @@ public class PaintedVoidClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Payloads.ImportDone.ID, (p, ctx) -> {
             if (ctx.client().gui.screen() instanceof ImportScreen screen) screen.accept(p);
         });
+        ClientPlayNetworking.registerGlobalReceiver(Payloads.SyncEffects.ID, (p, ctx) -> PaintLayers.accept(p));
         ClientPlayNetworking.registerGlobalReceiver(Payloads.OpenPainter.ID,
                 (p, ctx) -> {
                     waiting = p;

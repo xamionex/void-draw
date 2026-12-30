@@ -51,18 +51,18 @@ final class QuadBatch implements GuiElementRenderState {
         colors.add(color);
     }
 
-    void fill(int x0, int y0, int x1, int y1, int color) {
+    void fill(float x0, float y0, float x1, float y1, int color) {
         fillGradient(x0, y0, x1, y1, color, color);
     }
 
-    void fillGradient(int x0, int y0, int x1, int y1, int top, int bottom) {
+    void fillGradient(float x0, float y0, float x1, float y1, int top, int bottom) {
         vertex(x0, y0, top);
         vertex(x0, y1, bottom);
         vertex(x1, y1, bottom);
         vertex(x1, y0, top);
     }
 
-    void border(int x, int y, int w, int h, int color) {
+    void border(float x, float y, float w, float h, int color) {
         fill(x, y, x + w, y + 1, color);
         fill(x, y + h - 1, x + w, y + h, color);
         fill(x, y + 1, x + 1, y + h - 1, color);

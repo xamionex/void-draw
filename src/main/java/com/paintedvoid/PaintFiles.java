@@ -29,6 +29,12 @@ final class PaintFiles {
         return key.getNamespace() + "__" + key.getPath().replace('/', '~') + ".png";
     }
 
+    /** The effects of the painting that can still be changed. Only the clients know what's in there. */
+    static Path effects(Path dir, Identifier key) {
+        String name = fileName(key);
+        return dir.resolve("effects").resolve(name.substring(0, name.length() - 4) + ".effects");
+    }
+
     private static Identifier keyFromFile(String name) {
         String base = name.substring(0, name.length() - 4);
         int i = base.indexOf("__");

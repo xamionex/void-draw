@@ -1,5 +1,6 @@
 package com.paintedvoid.client;
 
+import com.paintedvoid.client.style.Styles;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -159,7 +160,7 @@ final class HistoryPanel {
     void draw(GuiGraphicsExtractor ctx, Font font, int mouseX, int mouseY) {
         if (!shown) return;
         QuadBatch batch = QuadBatch.start(ctx, new ScreenRectangle(x, listY, WIDTH, bottom - listY));
-        batch.fill(x, listY, x + WIDTH, bottom, 0x40000000);
+        batch.fill(x, listY, x + WIDTH, bottom, Styles.panel(0x40000000));
         if (entries.isEmpty()) {
             int ty = listY + 6;
             for (var line : font.split(Component.literal(query.isBlank() ? "Finished paintings appear here." : "Nothing found."), WIDTH - 8)) {
@@ -174,15 +175,15 @@ final class HistoryPanel {
             int ty = listY + i * ROW - (int) scroll + (ROW - THUMB) / 2;
             if (ty >= bottom) break;
             PaintHistory.Entry e = entries.get(i);
-            if (e == selected) batch.fill(tx - 2, ty - 2, tx + THUMB + 2, ty + THUMB + 2, 0xFFFFFF00);
-            else if (e == hover) batch.border(tx - 1, ty - 1, THUMB + 2, THUMB + 2, 0xFFFFFFFF);
+            if (e == selected) batch.fill(tx - 2, ty - 2, tx + THUMB + 2, ty + THUMB + 2, Styles.mark(0xFFFFFF00));
+            else if (e == hover) batch.border(tx - 1, ty - 1, THUMB + 2, THUMB + 2, Styles.text(0xFFFFFFFF));
             batch.fill(tx, ty, tx + THUMB, ty + THUMB, 0xFF2A2F3A);
             drawFace(batch, e, tx, ty);
         }
         if (maxScroll() > 0) {
             int barY = listY + (int) Math.round(scroll / maxScroll() * (bottom - listY - barHeight()));
-            batch.fill(barX(), listY, x + WIDTH, bottom, 0x60000000);
-            batch.fill(barX(), barY, x + WIDTH, barY + barHeight(), dragging ? 0xFFFFFFFF : 0xFFAAAAAA);
+            batch.fill(barX(), listY, x + WIDTH, bottom, Styles.panel(0x60000000));
+            batch.fill(barX(), barY, x + WIDTH, barY + barHeight(), Styles.text(dragging ? 0xFFFFFFFF : 0xFFAAAAAA));
         }
         if (hover != null) ctx.setTooltipForNextFrame(font, hover.name(), mouseX, mouseY);
     }
