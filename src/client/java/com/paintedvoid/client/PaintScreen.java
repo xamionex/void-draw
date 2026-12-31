@@ -78,7 +78,7 @@ public class PaintScreen extends Screen {
         static { SPRAY.variation = 0.2f; }
     }
 
-    private static final int MAX_BRUSH = 8;
+    private static final int MAX_BRUSH = 16, MAX_CLICKED = 8;
     /** How different the colors can be that the fill tool goes over, how much the soft brush covers, and how many pixels the spray hits. */
     private static float spread, cover = 1, amount = 0.25f;
     private static int spraySize = 5;
@@ -463,7 +463,7 @@ public class PaintScreen extends Screen {
         by += toolRows * (bh + 2) + 6;
         // three rows for the settings of the tool, which only show if it has them
         sizeBtn = addRenderableWidget(Button.builder(Component.empty(), b -> { nextSize(); refreshButtons(); })
-                .bounds(bx, by, bw, bh).tooltip(Tooltip.create(Component.literal("Scroll for bigger ones"))).build());
+                .bounds(bx, by, bw, bh).tooltip(Tooltip.create(Component.literal("Click for up to " + MAX_CLICKED + ", or scroll over the canvas for up to " + MAX_BRUSH))).build());
         spreadSlider = addRenderableWidget(new Slider(bx, by, bw, bh, "Spread: ", "How different the colors can be that this goes over", () -> spread, v -> spread = v));
         by += bh + 2;
         varySlider = addRenderableWidget(new Slider(bx, by, bw, bh, "Vary: ", "Random color variation. Every pixel gets a slightly different color.", () -> tool.variation, v -> tool.variation = v));
@@ -1366,10 +1366,10 @@ public class PaintScreen extends Screen {
         return tool == Tool.SPRAY ? spraySize : tool.drags() ? brushSize : 1;
     }
 
-    /** Clicking the button goes through a few sizes, the rest are only for scrolling. */
+    /** Clicking the button only goes through the smaller sizes, the rest are for scrolling. */
     private void nextSize() {
-        if (tool == Tool.SPRAY) spraySize = spraySize < MAX_BRUSH ? Math.min(spraySize + 2, MAX_BRUSH) : 2;
-        else brushSize = brushSize < 3 ? brushSize + 1 : 1;
+        if (tool == Tool.SPRAY) spraySize = spraySize < MAX_CLICKED ? Math.min(spraySize + 2, MAX_CLICKED) : 2;
+        else brushSize = brushSize < MAX_CLICKED ? brushSize + 1 : 1;
     }
 
     private int imageWidth() { return shape != null ? shape.texW : N; }
