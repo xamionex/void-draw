@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.paintedvoid.test.mixin",
+  "compatibilityLevel": "JAVA_${java}",
+  "client": [
+    "ConnectionAccessor",
+    "HudAccessor",
+    "KeyboardHandlerInvoker",
+    "ScreenshotMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

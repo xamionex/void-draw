@@ -4,5 +4,8 @@
   "version": "1.0.0",
   "environment": "client",
   "entrypoints": { "fabric-client-gametest": ["com.paintedvoid.test.PaintedVoidClientTest"] },
-  "depends": { "paintedvoid": "*" }
+  "mixins": [
+    { "config": "paintedvoid-test.mixins.json", "environment": "client" },
+    { "config": "paintedvoid-speed.mixins.json", "environment": "client" }
+  ]
 }

@@ -1,297 +1,108 @@
 package com.paintedvoid.test;
 
-import com.paintedvoid.client.PaintScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
-import net.minecraft.client.CameraType;
-import net.minecraft.core.BlockPos;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Runs all tests for one player, or those whose whole name matches -Dpaintedvoid.test. A failed one doesn't stop the others. */
 public class PaintedVoidClientTest implements FabricClientGameTest {
-    private static ServerPlayer player(MinecraftServer s) {
-        return s.getPlayerList().getPlayers().get(0);
+    private static final String CHOSEN = System.getProperty("paintedvoid.test");
+
+    private interface Run {
+        void with(ClientGameTestContext context) throws Exception;
     }
 
-    /** Paints whatever painters are still queued (plain grey stripes), until none open. */
-    private void drainPainters(ClientGameTestContext ctx) {
-        for (int n = 0; n < 12; n++) {
-            ctx.waitTicks(30);
-            if (!ctx.computeOnClient(c -> c.gui.screen() instanceof PaintScreen)) return;
-            ctx.runOnClient(c -> {
-                PaintScreen s = (PaintScreen) c.gui.screen();
-                System.out.println("[pv-test] also painting " + s.testKey());
-                s.testPattern(0xFF9AA3AD, 0xFF5D646C);
-                s.testSubmit();
-            });
-        }
-    }
+    /** @param alone whether it's one of those that run without being chosen */
+    private record Test(Run run, boolean alone) {}
 
-    private void paint(ClientGameTestContext ctx, String shot, int a, int b) {
-        paint(ctx, shot, a, b, 0, 0);
-    }
-
-    /** ringA/ringB != 0: also paint different rings on the top and bottom faces only. */
-    private void paint(ClientGameTestContext ctx, String shot, int a, int b, int ringA, int ringB) {
-        ctx.waitForScreen(PaintScreen.class);
-        ctx.runOnClient(c -> ((PaintScreen) c.gui.screen()).testPattern(a, b));
-        if (ringA != 0) ctx.runOnClient(c -> {
-            PaintScreen s = (PaintScreen) c.gui.screen();
-            s.testRings(0, ringA, ringB);
-            s.testRings(1, ringA, ringB);
-        });
-        ctx.waitTicks(2);
-        ctx.takeScreenshot(shot);
-        ctx.runOnClient(c -> ((PaintScreen) c.gui.screen()).testSubmit());
-        ctx.waitFor(c -> !(c.gui.screen() instanceof PaintScreen) || ((PaintScreen) c.gui.screen()).isFresh(), 100);
-        ctx.waitTicks(5);
+    /** These aren't method references, because Java would load all classes of the tests for those, and some need the mod (see withoutMod). */
+    private static Map<String, Test> all() {
+        Map<String, Test> all = new LinkedHashMap<>();
+        // the first two are what players see at the first start
+        all.put("setup", new Test(c -> Setup.setup(c), true));
+        all.put("tutorial", new Test(c -> Styling.tutorial(c), true));
+        all.put("basics", new Test(c -> Basics.basics(c), true));
+        all.put("byHand", new Test(c -> ByHand.byHand(c), true));
+        all.put("bleeding", new Test(c -> ByHand.bleeding(c), false));
+        all.put("itemsAndLiquids", new Test(c -> Features.itemsAndLiquids(c), true));
+        all.put("sky", new Test(c -> Features.sky(c), true));
+        all.put("rendering", new Test(c -> Features.rendering(c), true));
+        all.put("shapes", new Test(c -> Features.shapes(c), true));
+        all.put("chests", new Test(c -> Chests.chests(c), true));
+        all.put("models", new Test(c -> Chests.models(c), true));
+        all.put("signs", new Test(c -> Signs.signs(c), true));
+        all.put("importing", new Test(c -> Chests.importing(c), true));
+        all.put("halves", new Test(c -> Features.halves(c), true));
+        all.put("separateHalves", new Test(c -> Features.separateHalves(c), true));
+        all.put("passing", new Test(c -> Features.passing(c), true));
+        all.put("armorPieces", new Test(c -> Features.armorPieces(c), true));
+        all.put("faces", new Test(c -> Faces.faces(c), true));
+        all.put("clipboard", new Test(c -> Clipboard.clipboard(c), true));
+        all.put("looks", new Test(c -> Looks.looks(c), true));
+        all.put("enchanted", new Test(c -> Looks.enchanted(c), true));
+        all.put("shaderPack", new Test(c -> Looks.shaderPack(c), false));
+        all.put("packWorlds", new Test(c -> Looks.packWorlds(c), false));
+        all.put("styles", new Test(c -> Styling.styles(c), true));
+        all.put("resourcePacks", new Test(c -> Styling.resourcePacks(c), false));
+        all.put("smallTextures", new Test(c -> Styling.smallTextures(c), true));
+        all.put("zooming", new Test(c -> Styling.zooming(c), true));
+        all.put("clicking", new Test(c -> Styling.clicking(c), true));
+        all.put("mirrors", new Test(c -> Mirrors.mirrors(c), true));
+        all.put("singleMirror", new Test(c -> Mirrors.singleMirror(c), true));
+        all.put("savedColors", new Test(c -> Tools.savedColors(c), true));
+        all.put("effectLayers", new Test(c -> Tools.effectLayers(c), true));
+        all.put("secondView", new Test(c -> Styling.secondView(c), true));
+        all.put("mobLayers", new Test(c -> Layers.mobLayers(c), true));
+        all.put("tools", new Test(c -> Tools.tools(c), true));
+        all.put("effects", new Test(c -> Tools.effects(c), true));
+        all.put("fakePlayer", new Test(c -> Features.fakePlayer(c), true));
+        all.put("oldWorld", new Test(c -> Features.oldWorld(c), true));
+        all.put("otherVersion", new Test(c -> Updates.otherVersion(c), false));
+        all.put("smallWindows", new Test(c -> Features.smallWindows(c), true));
+        all.put("loadingChunks", new Test(c -> Features.loadingChunks(c), true));
+        all.put("dedicatedServer", new Test(c -> Features.dedicatedServer(c), true));
+        all.put("remoteServer", new Test(c -> Features.remoteServer(c), false));
+        all.put("blockShapes", new Test(c -> Mobs.blockShapes(c), true));
+        all.put("dumpShapes", new Test(c -> Mobs.dumpShapes(c), false));
+        all.put("drawing", new Test(c -> Mobs.drawing(c), true));
+        all.put("history", new Test(c -> History.history(c), true));
+        all.put("readmeImages", new Test(c -> Readme.readmeImages(c), false));
+        all.put("dumpOriginals", new Test(c -> Matching.dumpOriginals(c), false));
+        all.put("matching", new Test(c -> Matching.matching(c), true));
+        all.put("hiding", new Test(c -> Mobs.hiding(c), true));
+        all.put("mobs", new Test(c -> Mobs.mobs(c), true));
+        all.put("twoPlayers", new Test(c -> Players.twoPlayers(c), false));
+        all.put("withoutMod", new Test(c -> Players.withoutMod(c), false));
+        all.put("debugWorld", new Test(c -> Scenes.debugWorld(c), false));
+        all.put("normalWorld", new Test(c -> Scenes.normalWorld(c), false));
+        all.put("inventory", new Test(c -> Scenes.inventory(c), false));
+        all.put("objects", new Test(c -> Scenes.objects(c), false));
+        all.put("equipment", new Test(c -> Scenes.equipment(c), false));
+        return all;
     }
 
     @Override
-    public void runTest(ClientGameTestContext ctx) {
-        try (TestSingleplayerContext sp = ctx.worldBuilder().create()) {
-            sp.getConnection().waitForChunksRender();
-            sp.getServer().runCommand("gamemode survival @a");
-            sp.getServer().runCommand("tp @a 0 -60 0 0 35");
-            sp.getServer().runCommand("setblock 2 -60 3 oak_log");
-            sp.getServer().runCommand("setblock 2 -59 3 oak_log");
-            sp.getServer().runCommand("setblock 2 -58 3 oak_leaves");
-            sp.getServer().runCommand("setblock 0 -60 3 oak_log[axis=x]");
-            sp.getServer().runCommand("setblock -2 -60 3 oak_log");
-            ctx.waitTicks(20);
-            sp.getConnection().waitForChunksRender();
-            ctx.takeScreenshot("pv_1_void");
-
-            // break a grass block -> painter opens
-            sp.getServer().runOnServer(s -> player(s).gameMode.destroyBlock(new BlockPos(1, -61, 2)));
-            paint(ctx, "pv_2_painter_grass", 0xFF4CAF50, 0xFF2E7D32);
-            sp.getConnection().waitForChunksRender();
-            ctx.takeScreenshot("pv_3_grass_painted");
-
-            // grass drops dirt -> picking it up asks for dirt; also break a log
-            sp.getServer().runOnServer(s -> player(s).getInventory().add(new ItemStack(Items.DIRT, 2)));
-            paint(ctx, "pv_4_painter_dirt", 0xFF8D5A32, 0xFF6B3E1E);
-            sp.getServer().runOnServer(s -> player(s).gameMode.destroyBlock(new BlockPos(2, -60, 3)));
-            ctx.waitForScreen(PaintScreen.class);
-            ctx.runOnClient(c -> {
-                PaintScreen s = (PaintScreen) c.gui.screen();
-                s.testPattern(0xFF7A3FC9, 0xFF4A2080);
-                s.testLinkFaces(3, 1, 5); // south, shift-click top and east
-                s.testRings(-1, 0xFFF5D33A, 0xFFF08A24);
-            });
-            ctx.waitTicks(2);
-            ctx.takeScreenshot("pv_5a_painter_linked_faces");
-            paint(ctx, "pv_5_painter_log", 0xFF7A3FC9, 0xFF4A2080, 0xFFF5D33A, 0xFFF08A24);
-            sp.getServer().runOnServer(s -> player(s).getInventory().add(new ItemStack(Items.DIAMOND, 3)));
-            paint(ctx, "pv_6_painter_diamond", 0xFF6FE3E0, 0xFF1F9C99);
-            // a pool of water in front, then step into water -> painter for water
-            sp.getServer().runCommand("fill -3 -61 5 3 -61 8 water");
-            sp.getServer().runCommand("setblock 0 -60 0 water");
-            ctx.waitForScreen(PaintScreen.class);
-            // skip it with Esc: it must not come back while still standing in it...
-            ctx.runOnClient(c -> c.gui.screen().onClose());
-            ctx.waitTicks(40);
-            ctx.runOnClient(c -> {
-                if (c.gui.screen() instanceof PaintScreen) throw new AssertionError("painter reopened while still in the water");
-            });
-            // ...but must come back after getting out and jumping in again
-            sp.getServer().runCommand("setblock 0 -60 0 air");
-            sp.getServer().runCommand("tp @a 0 -60 -4 0 35");
-            ctx.waitTicks(20);
-            sp.getServer().runCommand("setblock 0 -60 -4 water");
-            ctx.waitForScreen(PaintScreen.class);
-            System.out.println("[pv-test] water painter reopened after skipping");
-            ctx.runOnClient(c -> {
-                var scr = (PaintScreen) c.gui.screen();
-                scr.testOpacityDrag();
-            });
-            paint(ctx, "pv_6b_painter_water", 0x993F76E4, 0x99A8D8FF);
-            sp.getServer().runCommand("setblock 0 -60 -4 air");
-            sp.getServer().runCommand("tp @a 0 -60 0 0 35");
-            ctx.waitTicks(20);
-            sp.getConnection().waitForChunksRender();
-            ctx.takeScreenshot("pv_7_world_after");
-            sp.getServer().runCommand("tp @a 0 -56.5 -1 0 50");
-            ctx.waitTicks(10);
-            sp.getConnection().waitForChunksRender();
-            ctx.takeScreenshot("pv_7b_logs_from_above");
-            sp.getServer().runCommand("tp @a -1.5 -57 1.5 0 60");
-            ctx.waitTicks(10);
-            sp.getConnection().waitForChunksRender();
-            ctx.takeScreenshot("pv_7c_upright_log_top");
-            sp.getServer().runCommand("tp @a 0 -60 0 0 90");
-            ctx.waitTicks(10);
-            sp.getConnection().waitForChunksRender();
-            ctx.takeScreenshot("pv_8_looking_down");
-
-            // one cow in the open, one sealed in a (clear) stone room: only the first should show
-            sp.getServer().runCommand("fill -8 -61 10 -4 -57 14 stone hollow");
-            sp.getServer().runCommand("summon cow -6 -60 12 {NoAI:1b,Tags:[\"hidden\"]}");
-            sp.getServer().runCommand("summon cow 4 -60 12 {NoAI:1b,Tags:[\"open\"]}");
-            sp.getServer().runCommand("tp @a 0 -60 3 0 10");
-            ctx.waitTicks(20);
-            sp.getConnection().waitForChunksRender();
-            ctx.takeScreenshot("pv_9_mob_in_clear_room");
-            // open a window in the room: now the cow is visible through it
-            sp.getServer().runCommand("setblock -4 -60 12 air");
-            sp.getServer().runCommand("setblock -4 -59 12 air");
-            sp.getServer().runCommand("tp @a 2 -60 12 90 10");
-            ctx.waitTicks(10);
-            sp.getConnection().waitForChunksRender();
-            ctx.takeScreenshot("pv_9b_mob_through_window");
-            // a painted block whose middle was left clear: the clear part shows sky, not the cow behind it
-            sp.getServer().runCommand("setblock 3 -60 1 cobblestone");
-            ctx.waitTicks(5);
-            sp.getServer().runOnServer(s -> player(s).gameMode.destroyBlock(new BlockPos(3, -60, 1)));
-            ctx.waitForScreen(PaintScreen.class);
-            ctx.runOnClient(c -> ((PaintScreen) c.gui.screen()).testFrame(0xFFD04A2A));
-            ctx.runOnClient(c -> ((PaintScreen) c.gui.screen()).testSubmit());
-            drainPainters(ctx);
-            sp.getServer().runCommand("fill 3 -60 9 5 -59 9 cobblestone");
-            sp.getServer().runCommand("tp @a 4 -60 7 0 0");
-            ctx.waitTicks(20);
-            sp.getConnection().waitForChunksRender();
-            ctx.takeScreenshot("pv_9c_clear_middle_shows_sky");
-            // painted leaves with a clear middle: you see through to the cow behind
-            sp.getServer().runCommand("fill 3 -60 9 5 -59 9 birch_leaves[persistent=true]");
-            sp.getServer().runCommand("setblock 3 -60 1 birch_leaves[persistent=true]");
-            ctx.waitTicks(5);
-            sp.getServer().runOnServer(s -> player(s).gameMode.destroyBlock(new BlockPos(3, -60, 1)));
-            ctx.waitForScreen(PaintScreen.class);
-            ctx.runOnClient(c -> ((PaintScreen) c.gui.screen()).testFrame(0xFF3E8E2A));
-            ctx.runOnClient(c -> ((PaintScreen) c.gui.screen()).testSubmit());
-            drainPainters(ctx);
-            sp.getServer().runCommand("tp @a 4 -60 7 0 0");
-            ctx.waitTicks(20);
-            sp.getConnection().waitForChunksRender();
-            ctx.takeScreenshot("pv_9d_leaves_see_through");
-            sp.getServer().runCommand("fill 3 -60 9 5 -59 9 air");
-
-            // painted water animates: two screenshots a bit apart
-            sp.getServer().runCommand("tp @a 0 -59 4 0 60");
-            ctx.waitTicks(10);
-            sp.getConnection().waitForChunksRender();
-            ctx.takeScreenshot("pv_10a_water_anim");
-            ctx.waitTicks(12);
-            ctx.takeScreenshot("pv_10b_water_anim");
-
-            // put on iron armour: painters open for the items and for how the armour looks worn
-            sp.getServer().runCommand("tp @a 0 -60 0 0 10");
-            sp.getServer().runCommand("item replace entity @a armor.head with iron_helmet");
-            sp.getServer().runCommand("item replace entity @a armor.chest with iron_chestplate");
-            sp.getServer().runCommand("item replace entity @a armor.legs with iron_leggings");
-            sp.getServer().runCommand("item replace entity @a armor.feet with iron_boots");
-            boolean[] armorDone = {false};
-            for (int n = 0; n < 8 && !armorDone[0]; n++) {
-                ctx.waitForScreen(PaintScreen.class);
-                String k = ctx.computeOnClient(c -> ((PaintScreen) c.gui.screen()).testKey().toString());
-                System.out.println("[pv-test] painter opened for " + k);
-                if (k.equals("minecraft:armor_piece/helmet/iron")) {
-                    ctx.waitForScreen(PaintScreen.class);
-                    int changed = ctx.computeOnClient(c -> {
-                        PaintScreen s = (PaintScreen) c.gui.screen();
-                        if (!s.isShape()) throw new AssertionError("armour should be painted in 3D");
-                        s.testShapeFill(0, 0xFF2BB5A8); // helmet
-                        s.testShapeFill(1, 0xFFE8C23A); // chest
-                        s.testShapeFill(2, 0xFF2F5FD0); // legs
-                        s.testShapeFill(3, 0xFF6B3E1E); // boots
-                        s.testPiece(-1);
-                        return s.testShapeClick(0xFFB0302A, 0, 0); // a red patch on the front, clicked on the model
-                    });
-                    System.out.println("[pv-test] clicking the 3D armour changed " + changed + " pixels");
-                    if (changed == 0) throw new AssertionError("clicking the 3D model painted nothing");
-                    ctx.runOnClient(c -> ((PaintScreen) c.gui.screen()).testShapeClick(0xFFB0302A, 30, 15));
-                    ctx.waitTicks(2);
-                    ctx.takeScreenshot("pv_11_painter_armor");
-                    ctx.runOnClient(c -> ((PaintScreen) c.gui.screen()).testSubmit());
-                    ctx.waitFor(c -> !(c.gui.screen() instanceof PaintScreen) || ((PaintScreen) c.gui.screen()).isFresh(), 100);
-                    ctx.waitTicks(5);
-                    armorDone[0] = true;
-                } else {
-                    paint(ctx, "pv_11_painter_" + k.replace(':', '_').replace('/', '_'), 0xFF9AA3AD, 0xFF5D646C);
-                }
+    public void runTest(ClientGameTestContext context) {
+        List<String> failed = new ArrayList<>();
+        Fresh fresh = new Fresh(context);
+        all().forEach((name, test) -> {
+            if (CHOSEN == null ? !test.alone : !name.matches(CHOSEN)) return;
+            T.log("test " + name);
+            fresh.again();
+            if (!name.equals("setup")) T.skipOnboarding(context);
+            try {
+                test.run.with(context);
+            } catch (Throwable e) {
+                T.log("FAIL " + name + ": " + e);
+                e.printStackTrace();
+                T.FAILURES.clear();
+                failed.add(name);
             }
-            if (!armorDone[0]) throw new AssertionError("armour painter never opened");
-            drainPainters(ctx);
-            ctx.runOnClient(c -> c.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
-            ctx.waitTicks(10);
-            ctx.takeScreenshot("pv_12_wearing_painted_armor");
-            ctx.runOnClient(c -> c.options.setCameraType(CameraType.FIRST_PERSON));
-
-            // hold a painted stick: it should have thickness like a normal item
-            sp.getServer().runCommand("item replace entity @a weapon.mainhand with stick");
-            ctx.waitForScreen(PaintScreen.class);
-            ctx.runOnClient(c -> {
-                PaintScreen s = (PaintScreen) c.gui.screen();
-                s.testStick(0xFFC98A3D, 0xFF7A4E1E);
-                s.testSubmit();
-            });
-            drainPainters(ctx);
-            sp.getServer().runCommand("tp @a 0 -60 0 -60 -40");
-            ctx.waitTicks(10);
-            ctx.takeScreenshot("pv_13_holding_stick");
-            ctx.runOnClient(c -> c.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
-            sp.getServer().runCommand("tp @a 0 -60 0 150 20");
-            ctx.waitTicks(10);
-            ctx.takeScreenshot("pv_13b_holding_stick_3rd");
-            ctx.runOnClient(c -> c.options.setCameraType(CameraType.FIRST_PERSON));
-
-            // a shield is painted in 3D too, and held it shows the painting
-            sp.getServer().runCommand("item replace entity @a weapon.offhand with shield");
-            ctx.waitForScreen(PaintScreen.class);
-            int sc = ctx.computeOnClient(c -> {
-                PaintScreen s = (PaintScreen) c.gui.screen();
-                if (!s.testKey().toString().equals("minecraft:item/shield") || !s.isShape())
-                    throw new AssertionError("expected the 3D shield painter, got " + s.testKey());
-                s.testShapeFill(-1, 0xFF7A4E1E);
-                return s.testShapeClick(0xFFF5D33A, 0, 0);
-            });
-            System.out.println("[pv-test] clicking the 3D shield changed " + sc + " pixels");
-            ctx.runOnClient(c -> ((PaintScreen) c.gui.screen()).testShapeClick(0xFFF5D33A, 20, 10));
-            ctx.waitTicks(2);
-            ctx.takeScreenshot("pv_14_painter_shield");
-            ctx.runOnClient(c -> ((PaintScreen) c.gui.screen()).testSubmit());
-            drainPainters(ctx);
-            sp.getServer().runCommand("tp @a 0 -60 0 0 10");
-            ctx.waitTicks(10);
-            ctx.takeScreenshot("pv_15_holding_shield");
-            ctx.runOnClient(c -> c.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
-            ctx.waitTicks(10);
-            ctx.takeScreenshot("pv_15b_holding_shield_3rd");
-            ctx.runOnClient(c -> c.options.setCameraType(CameraType.FIRST_PERSON));
-            sp.getServer().runCommand("item replace entity @a weapon.offhand with air");
-
-            // a bed is painted on its real 3D shape, and placed it shows the painting
-            sp.getServer().runCommand("setblock 2 -60 3 red_bed[part=foot,facing=south]");
-            sp.getServer().runCommand("setblock 2 -60 4 red_bed[part=head,facing=south]");
-            ctx.waitTicks(5);
-            sp.getServer().runOnServer(s -> player(s).gameMode.destroyBlock(new BlockPos(2, -60, 3)));
-            ctx.waitForScreen(PaintScreen.class);
-            int bc = ctx.computeOnClient(c -> {
-                PaintScreen s = (PaintScreen) c.gui.screen();
-                if (!s.testKey().toString().equals("minecraft:red_bed") || !s.isShape())
-                    throw new AssertionError("expected the 3D bed painter, got " + s.testKey());
-                s.testShapeFill(-1, 0xFF8A5A2E);  // wood everywhere
-                s.testShapeFill(0, 0xFFF0F0F0);   // head half
-                s.testShapeFill(1, 0xFF3A6FD8);   // foot half
-                s.testPiece(-1);
-                return s.testShapeClick(0xFFF5D33A, 30, 40);
-            });
-            System.out.println("[pv-test] clicking the 3D bed changed " + bc + " pixels");
-            if (bc == 0) throw new AssertionError("clicking the 3D bed painted nothing");
-            ctx.waitTicks(2);
-            ctx.takeScreenshot("pv_16_painter_bed");
-            ctx.runOnClient(c -> ((PaintScreen) c.gui.screen()).testSubmit());
-            drainPainters(ctx);
-            sp.getServer().runCommand("setblock 2 -60 3 red_bed[part=foot,facing=south]");
-            sp.getServer().runCommand("setblock 2 -60 4 red_bed[part=head,facing=south]");
-            sp.getServer().runCommand("tp @a 0 -59 1 -40 40");
-            ctx.waitTicks(10);
-            sp.getConnection().waitForChunksRender();
-            ctx.takeScreenshot("pv_17_placed_bed");
-        }
+        });
+        if (!failed.isEmpty()) throw new AssertionError("Failed: " + String.join(", ", failed));
     }
 }
