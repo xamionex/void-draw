@@ -1,10 +1,9 @@
 package com.paintedvoid.client;
 
-import com.mojang.blaze3d.platform.Transparency;
 import com.paintedvoid.PaintKeys;
-import net.minecraft.client.model.geom.builders.UVPair;
+import com.paintedvoid.client.compat.BakedQuads;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
-import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.Direction;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
@@ -23,7 +22,7 @@ public final class ItemThickness {
     private static final float Z0 = 7.5f / 16f, Z1 = 8.5f / 16f;
 
     /** @return the painted item with thickness, or null if this isn't a normal flat item model */
-    public static List<BakedQuad> build(List<BakedQuad> original, Material.Baked paint, int[] px) {
+    public static List<BakedQuad> build(List<BakedQuad> original, TextureAtlasSprite paint, int[] px) {
         BakedQuad[] sides = frontAndBack(original);
         if (sides == null) return null;
         List<BakedQuad> out = new ArrayList<>();
@@ -31,7 +30,7 @@ public final class ItemThickness {
         out.add(Retexture.quad(sides[1], paint));
         int[] pixels = new int[PaintKeys.PIXELS];
         for (int i = 0; i < pixels.length; i++) pixels[i] = px[i] >>> 24 == 0 ? -1 : i;
-        walls(out, new Material.Baked[]{paint}, pixels);
+        walls(out, new TextureAtlasSprite[]{paint}, pixels);
         return out;
     }
 
@@ -39,7 +38,7 @@ public final class ItemThickness {
      * Same for the flat item of a block, which shows what the painted block looks like.
      * @param icon for each pixel which one of the painting it shows, or -1 (see BlockShape)
      */
-    public static List<BakedQuad> buildIcon(List<BakedQuad> original, Material.Baked[] faces, int[] icon) {
+    public static List<BakedQuad> buildIcon(List<BakedQuad> original, TextureAtlasSprite[] faces, int[] icon) {
         if (frontAndBack(original) == null) return null;
         List<BakedQuad> out = new ArrayList<>();
         int n = PaintKeys.SIZE;
@@ -60,13 +59,13 @@ public final class ItemThickness {
             float[] b = bounds(q);
             if (b[2] < Z0 - 0.01f || b[5] > Z1 + 0.01f) return null; // something sticks out: not a flat item
             boolean full = b[0] < 0.01f && b[3] > 0.99f && b[1] < 0.01f && b[4] > 0.99f;
-            if (full && q.direction() == Direction.SOUTH && front == null) front = q;
-            if (full && q.direction() == Direction.NORTH && back == null) back = q;
+            if (full && BakedQuads.side(q) == Direction.SOUTH && front == null) front = q;
+            if (full && BakedQuads.side(q) == Direction.NORTH && back == null) back = q;
         }
         return front == null || back == null ? null : new BakedQuad[]{front, back};
     }
 
-    private static void walls(List<BakedQuad> out, Material.Baked[] faces, int[] px) {
+    private static void walls(List<BakedQuad> out, TextureAtlasSprite[] faces, int[] px) {
         int n = PaintKeys.SIZE;
         for (int y = 0; y < n; y++)
             for (int x = 0; x < n; x++) {
@@ -86,18 +85,18 @@ public final class ItemThickness {
     }
 
     /** One side of a pixel, coloured like its pixel. The corners go round counterclockwise as seen from the outside. */
-    private static void pixel(List<BakedQuad> out, Material.Baked[] faces, Direction side, int pixel, float... v) {
-        Material.Baked paint = faces[pixel / PaintKeys.PIXELS];
+    private static void pixel(List<BakedQuad> out, TextureAtlasSprite[] faces, Direction side, int pixel, float... v) {
+        TextureAtlasSprite paint = faces[pixel / PaintKeys.PIXELS];
         int px = pixel % PaintKeys.SIZE, py = pixel % PaintKeys.PIXELS / PaintKeys.SIZE;
-        long uv = UVPair.pack(paint.sprite().getU((px + 0.5f) / 16f), paint.sprite().getV((py + 0.5f) / 16f));
-        out.add(new BakedQuad(new Vector3f(v[0], v[1], v[2]), new Vector3f(v[3], v[4], v[5]), new Vector3f(v[6], v[7], v[8]), new Vector3f(v[9], v[10], v[11]),
-                uv, uv, uv, uv, side, BakedQuad.MaterialInfo.of(paint, Transparency.TRANSPARENT, -1, null, 0)));
+        Vector3f[] corners = new Vector3f[4];
+        for (int i = 0; i < 4; i++) corners[i] = new Vector3f(v[3 * i], v[3 * i + 1], v[3 * i + 2]);
+        out.add(BakedQuads.create(corners, paint.getU((px + 0.5f) / 16f), paint.getV((py + 0.5f) / 16f), side, paint));
     }
 
     private static float[] bounds(BakedQuad q) {
         float[] b = {9, 9, 9, -9, -9, -9};
         for (int i = 0; i < 4; i++) {
-            Vector3fc p = q.position(i);
+            Vector3fc p = BakedQuads.corner(q, i);
             for (int c = 0; c < 3; c++) {
                 b[c] = Math.min(b[c], p.get(c));
                 b[c + 3] = Math.max(b[c + 3], p.get(c));

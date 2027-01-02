@@ -5,14 +5,15 @@ import com.paintedvoid.PaintKeys;
 import com.paintedvoid.PaintOption;
 import com.paintedvoid.PaintedVoid;
 import com.paintedvoid.net.Payloads;
+import com.paintedvoid.client.compat.ClientCompat;
+import com.paintedvoid.client.compat.Images;
+import com.paintedvoid.client.compat.Textures;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import com.paintedvoid.client.compat.Chunks;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlas;
-import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.data.AtlasIds;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.ARGB;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
@@ -124,7 +125,7 @@ public final class ClientPaints {
             int[] px = new int[PaintKeys.PIXELS];
             int scale = Math.max(1, img.getWidth() / PaintKeys.SIZE); // the animation continues below the first frame
             for (int i = 0; i < px.length; i++)
-                px[i] = ARGB.multiply(img.getPixel(i % PaintKeys.SIZE * scale, i / PaintKeys.SIZE * scale), tint);
+                px[i] = Images.multiply(Images.get(img, i % PaintKeys.SIZE * scale, i / PaintKeys.SIZE * scale), tint);
             upload(key, px, 0);
         } catch (IOException e) {
             PaintedVoid.LOGGER.warn("Could not read {}", file, e);
@@ -138,19 +139,11 @@ public final class ClientPaints {
         animateLiquids(client);
         if (chunksDirty) {
             chunksDirty = false;
-            if (client.level != null) updateChunks(client);
+            if (client.level == null) return;
+            updatingChunks = true;
+            Chunks.update(client);
+            updatingChunks = false;
         }
-    }
-
-    /** Updates all chunks where they are. Reloading them instead would make the whole world fade in again after every painting. */
-    private static void updateChunks(Minecraft client) {
-        SectionPos center = SectionPos.of(client.gameRenderer.mainCamera().position());
-        int distance = client.options.getEffectiveRenderDistance();
-        updatingChunks = true;
-        client.levelExtractor.setSectionRangeDirty(
-                center.x() - distance, client.level.getMinSectionY(), center.z() - distance,
-                center.x() + distance, client.level.getMaxSectionY(), center.z() + distance);
-        updatingChunks = false;
     }
 
     /** Are chunks being marked for an update because of a painting right now? */
@@ -173,17 +166,17 @@ public final class ClientPaints {
     public static void onAtlasUploaded(TextureAtlas atlas) {
         PaintedItems.clearCache();
         PaintSheet.releaseImages(atlas);
-        LookUniforms.updateSheet(); // the resource packs may have changed
+        LookData.updateSheet(); // the resource packs may have changed
         PAINTS.forEach((key, pixels) -> {
             if (PaintSheet.contains(key)) PaintSheet.upload(atlas, key, pixels, 0);
         });
         BlockShape.clearCache();
-        Minecraft.getInstance().schedule(ClientPaints::uploadNormalLiquids); // needs the new atlas to be in use
+        ClientCompat.later(ClientPaints::uploadNormalLiquids); // needs the new atlas to be in use
     }
 
     /** Armour and shields have textures of their own (see ShapeTextures), and things from mods that are gone have none at all. */
     private static void upload(Identifier key, int[] pixels, int shift) {
         if (!PaintSheet.contains(key)) return;
-        PaintSheet.upload(Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS), key, pixels, shift);
+        PaintSheet.upload(Textures.blocks(), key, pixels, shift);
     }
 }

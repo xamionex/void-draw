@@ -5,7 +5,6 @@ import com.paintedvoid.PaintedVoid;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.storage.LevelResource;
@@ -87,7 +86,7 @@ final class PaintHistory {
     /** Paintings stay in the world when the mod with the block, item or mob is gone. */
     private static boolean exists(Identifier key) {
         if (PaintKeys.isArmorKey(key)) return true;
-        if (PaintKeys.isMobKey(key)) return BuiltInRegistries.ENTITY_TYPE.getKey(PaintKeys.mobType(key)).getPath().equals(key.getPath().substring(key.getPath().indexOf('/') + 1));
+        if (PaintKeys.isMobKey(key)) return PaintKeys.mobExists(key);
         return PaintKeys.SHIELD.equals(key) || PaintSheet.contains(key);
     }
 

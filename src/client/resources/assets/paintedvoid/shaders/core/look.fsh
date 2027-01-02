@@ -1,8 +1,11 @@
 #version 330
+//? if >=26.3
 #extension GL_ARB_separate_shader_objects : require
 
 #include <minecraft:fog.glsl>
 #include <minecraft:projection.glsl>
+//? if <1.21.6
+/*#include <paintedvoid:uniforms.glsl>*/
 #include <paintedvoid:look.glsl>
 
 uniform sampler2D Sampler0;
@@ -34,7 +37,10 @@ void main() {
     vec3 dir = flatView ? normalize(vec3(gl_FragCoord.x / 300.0 - 2.0, 1.2, gl_FragCoord.y / 300.0 - 1.0)) : normalize(mat3(ViewToWorld) * viewPosition);
     vec4 color = look_color(look, screen, dir, tile);
     if (look_is_lit(look)) color.rgb *= vertexLight;
+    //? if >=1.21.6 {
     float fog = look_fog(total_fog_value(fogDistance.x, fogDistance.y, FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd));
+    //?} else
+    /*float fog = look_fog(look_fog_value(fogDistance.x));*/
 
 #ifdef OPAQUE
     // The sky isn't behind items, so they bring their own.

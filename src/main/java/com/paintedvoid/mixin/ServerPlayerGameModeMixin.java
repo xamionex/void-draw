@@ -24,7 +24,7 @@ public class ServerPlayerGameModeMixin {
      */
     @ModifyExpressionValue(method = "destroyBlock", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ServerLevel;removeBlock(Lnet/minecraft/core/BlockPos;Z)Z"))
-    private boolean paintedvoid$alreadyGone(boolean removed, BlockPos pos, @Local(name = "state") BlockState state) {
+    private boolean paintedvoid$alreadyGone(boolean removed, BlockPos pos, @Local(ordinal = 0) BlockState state) {
         if (!removed && !level.getBlockState(pos).is(state.getBlock())) PaintedVoid.onBlockBroken(player, state);
         return removed;
     }

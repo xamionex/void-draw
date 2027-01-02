@@ -11,5 +11,8 @@ public interface SpriteContentsAccessor {
     NativeImage paintedvoid$getImage();
 
     @Accessor("byMipLevel")
+    NativeImage[] paintedvoid$getMipmaps();
+
+    @Accessor("byMipLevel")
     void paintedvoid$setMipmaps(NativeImage[] images);
 }

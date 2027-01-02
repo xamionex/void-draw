@@ -1,8 +1,9 @@
 package com.paintedvoid.client;
 
+import com.paintedvoid.client.compat.Graphics;
 import com.paintedvoid.client.style.Styles;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -46,7 +47,7 @@ final class HistoryPanel {
         this.y = y;
         this.bottom = bottom;
         searchBox = new EditBox(font, x, y, WIDTH, buttonHeight, Component.literal("Search"));
-        searchBox.setHint(Component.literal("Search").withStyle(EditBox.SEARCH_HINT_STYLE));
+        searchBox.setHint(Component.literal("Search").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
         searchBox.setValue(query);
         searchBox.setResponder(this::search);
         add.accept(searchBox);
@@ -157,7 +158,7 @@ final class HistoryPanel {
 
     // ------------------------------------------------------------------ drawing
 
-    void draw(GuiGraphicsExtractor ctx, Font font, int mouseX, int mouseY) {
+    void draw(Graphics ctx, Font font, int mouseX, int mouseY) {
         if (!shown) return;
         QuadBatch batch = QuadBatch.start(ctx, new ScreenRectangle(x, listY, WIDTH, bottom - listY));
         batch.fill(x, listY, x + WIDTH, bottom, Styles.panel(0x40000000));

@@ -1,0 +1,33 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.paintedvoid.client.mixin",
+  "plugin": "com.paintedvoid.client.OtherModHooks",
+  "compatibilityLevel": "JAVA_${java}",
+  "client": [
+    "bbe.BBEBlockRendererMixin",
+    "bbe.BBEEmitterMixin",
+    "bbe.BlockEntityManagerMixin",
+    "ebe.EnhancedBlockEntityRegistryMixin",
+    "ebe.ResourceUtilMixin",
+    "emf.EMFModelPartMixin",
+    "iris.ExtendedShaderMixin",
+    "iris.IrisPipelinesMixin",
+    "iris.PackSamplersMixin",
+    "iris.PipelineManagerMixin",
+    "iris.ProgramSamplersMixin",
+    "iris.TransformPatcherMixin",
+    "iris.WorldRenderTargetsMixin",
+    "sodium.BlockRendererMixin",
+    "sodium.ChunkBuilderMeshingTaskMixin",
+    "sodium.DefaultChunkRendererMixin",
+    "sodium.GlProgramMixin",
+    "sodium.RenderSectionManagerMixin",
+    "sodium.ShaderChunkRendererMixin",
+    "sodium.ShaderLoaderMixin",
+    "sodium.SodiumTerrainPipelinesMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

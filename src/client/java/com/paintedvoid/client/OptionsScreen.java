@@ -1,5 +1,6 @@
 package com.paintedvoid.client;
 
+import com.paintedvoid.client.compat.ClientCompat;
 import com.paintedvoid.PaintOption;
 import com.paintedvoid.net.Payloads;
 import com.paintedvoid.client.style.StyleScreen;
@@ -16,6 +17,9 @@ import net.minecraft.client.gui.screens.options.OptionsSubScreen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
+import java.util.List;
+import java.util.function.Consumer;
+
 /** The options of this player, and below them the ones of the world. Everyone can look at those, but only the host and operators can change them. */
 public class OptionsScreen extends OptionsSubScreen {
     public OptionsScreen(Screen parent) {
@@ -24,48 +28,24 @@ public class OptionsScreen extends OptionsSubScreen {
 
     @Override
     protected void addOptions() {
-        list.addHeader(Component.translatable("options.paintedvoid.personal"));
+        ClientCompat.addHeader(list, Component.translatable("options.paintedvoid.personal"));
         list.addSmall(StyleScreen.styleButton(150), StyleScreen.themeButton(150));
         for (Look.Kind kind : new Look.Kind[]{Look.Kind.ENTITY, Look.Kind.BLOCK, Look.Kind.ITEM}) addLook(kind);
-        Button setup = Button.builder(Component.translatable("options.paintedvoid.setup"), b -> minecraft.gui.setScreen(new SetupScreen(new OptionsScreen(lastScreen)))).width(150).build();
+        Button setup = Button.builder(Component.translatable("options.paintedvoid.setup"), b -> ClientCompat.open(new SetupScreen(new OptionsScreen(lastScreen)))).width(150).build();
         setup.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.setup.description")));
         list.addSmall(setup, Tutorial.againButton(150, PersonalOptions.isTutorialDone(), () -> PersonalOptions.setTutorialDone(false)));
-        CycleButton<Boolean> scrolling = CycleButton.onOffBuilder(PersonalOptions.scrollZooms()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.scroll_zooms"),
-                (b, value) -> PersonalOptions.setScrollZooms(value));
-        scrolling.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.scroll_zooms.description")));
-        list.addBig(scrolling);
-        CycleButton<Boolean> original = CycleButton.onOffBuilder(PersonalOptions.showOriginal()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.show_original"),
-                (b, value) -> PersonalOptions.setShowOriginal(value));
-        original.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.show_original.description")));
-        list.addBig(original);
-        CycleButton<Boolean> otherSide = CycleButton.onOffBuilder(PersonalOptions.showOtherSide()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.show_other_side"),
-                (b, value) -> PersonalOptions.setShowOtherSide(value));
-        otherSide.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.show_other_side.description")));
-        list.addBig(otherSide);
-        CycleButton<Boolean> second = CycleButton.onOffBuilder(PersonalOptions.showSecondView()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.show_second_view"),
-                (b, value) -> PersonalOptions.setShowSecondView(value));
-        second.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.show_second_view.description")));
-        list.addBig(second);
-        CycleButton<Boolean> secondCanvas = CycleButton.onOffBuilder(PersonalOptions.showSecondCanvas()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.show_second_canvas"),
-                (b, value) -> PersonalOptions.setShowSecondCanvas(value));
-        secondCanvas.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.show_second_canvas.description")));
-        list.addBig(secondCanvas);
-        CycleButton<Boolean> view3d = CycleButton.onOffBuilder(PersonalOptions.view3d()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.view_3d"),
-                (b, value) -> PersonalOptions.setView3d(value));
-        view3d.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.view_3d.description")));
-        list.addBig(view3d);
-        CycleButton<Boolean> separate = CycleButton.onOffBuilder(PersonalOptions.separateFaces()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.separate_faces"),
-                (b, value) -> PersonalOptions.setSeparateFaces(value));
-        separate.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.separate_faces.description")));
-        list.addBig(separate);
-        CycleButton<Boolean> onlySelected = CycleButton.onOffBuilder(PersonalOptions.onlySelected()).create(0, 0, 310, 20, Component.translatable("options.paintedvoid.only_selected"),
-                (b, value) -> PersonalOptions.setOnlySelected(value));
-        onlySelected.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.only_selected.description")));
-        list.addBig(onlySelected);
+        addSwitch("scroll_zooms", PersonalOptions.scrollZooms(), PersonalOptions::setScrollZooms);
+        addSwitch("show_original", PersonalOptions.showOriginal(), PersonalOptions::setShowOriginal);
+        addSwitch("show_other_side", PersonalOptions.showOtherSide(), PersonalOptions::setShowOtherSide);
+        addSwitch("show_second_view", PersonalOptions.showSecondView(), PersonalOptions::setShowSecondView);
+        addSwitch("show_second_canvas", PersonalOptions.showSecondCanvas(), PersonalOptions::setShowSecondCanvas);
+        addSwitch("view_3d", PersonalOptions.view3d(), PersonalOptions::setView3d);
+        addSwitch("separate_faces", PersonalOptions.separateFaces(), PersonalOptions::setSeparateFaces);
+        addSwitch("only_selected", PersonalOptions.onlySelected(), PersonalOptions::setOnlySelected);
 
         boolean inWorld = minecraft.getConnection() != null && ClientPlayNetworking.canSend(Payloads.SetOption.ID);
         boolean editable = inWorld && ClientOptions.editable();
-        list.addHeader(Component.translatable("options.paintedvoid." + (editable ? "everyone" : inWorld ? "host_only" : "no_world")));
+        ClientCompat.addHeader(list, Component.translatable("options.paintedvoid." + (editable ? "everyone" : inWorld ? "host_only" : "no_world")));
         if (!inWorld) return;
         for (PaintOption o : PaintOption.values()) {
             String name = "options.paintedvoid." + o.id();
@@ -73,37 +53,44 @@ public class OptionsScreen extends OptionsSubScreen {
                     (b, value) -> ClientOptions.change(o, value));
             button.setTooltip(Tooltip.create(Component.translatable(name + ".description")));
             button.active = editable && ClientOptions.isKnown(o);
-            list.addBig(button);
+            ClientCompat.addBig(list, button);
         }
         if (!ClientPlayNetworking.canSend(Payloads.FindImports.ID)) return;
-        Button imports = Button.builder(Component.translatable("paintedvoid.import"), b -> minecraft.gui.setScreen(new ImportScreen(lastScreen))).width(310).build();
+        Button imports = Button.builder(Component.translatable("paintedvoid.import"), b -> ClientCompat.open(new ImportScreen(lastScreen))).width(310).build();
         imports.setTooltip(Tooltip.create(Component.translatable("paintedvoid.import.description")));
         imports.active = editable;
-        list.addBig(imports);
+        ClientCompat.addBig(list, imports);
+    }
+
+    private void addSwitch(String id, boolean value, Consumer<Boolean> change) {
+        String name = "options.paintedvoid." + id;
+        CycleButton<Boolean> button = CycleButton.onOffBuilder(value).create(0, 0, 310, 20, Component.translatable(name), (b, now) -> change.accept(now));
+        button.setTooltip(Tooltip.create(Component.translatable(name + ".description")));
+        ClientCompat.addBig(list, button);
     }
 
     /** With a button below it to draw the look, if it's one of the player's own. */
     private void addLook(Look.Kind kind) {
         String name = "options.paintedvoid." + kind.id();
         Look now = PersonalOptions.look(kind);
-        CycleButton<Look> look = CycleButton.builder(Look::label, now).withValues(Look.values()).create(0, 0, 310, 20, Component.translatable(name), (b, value) -> {
+        CycleButton<Look> look = ClientCompat.choice(Look::label, now, List.of(Look.values()), 0, 0, 310, Component.translatable(name), value -> {
             boolean changesButton = PersonalOptions.look(kind).custom() != value.custom();
             PersonalOptions.setLook(kind, value);
             if (changesButton) reopen();
         });
         look.setTooltip(Tooltip.create(Component.translatable(name + ".description")));
-        list.addBig(look);
+        ClientCompat.addBig(list, look);
         if (now.custom() == 0) return;
-        Button draw = Button.builder(Component.translatable("options.paintedvoid.draw_look", now.custom()), b -> minecraft.gui.setScreen(new PaintScreen(now.custom(), this))).width(310).build();
+        Button draw = Button.builder(Component.translatable("options.paintedvoid.draw_look", now.custom()), b -> ClientCompat.open(new PaintScreen(now.custom(), this))).width(310).build();
         draw.setTooltip(Tooltip.create(Component.translatable("options.paintedvoid.draw_look.description")));
-        list.addBig(draw);
+        ClientCompat.addBig(list, draw);
     }
 
     /** Other buttons are needed now. The game would keep the old ones if this screen just built them again. */
     private void reopen() {
         OptionsScreen next = new OptionsScreen(lastScreen);
-        double scrolled = list.scrollAmount();
-        minecraft.gui.setScreen(next);
+        double scrolled = ClientCompat.scrollAmount(list);
+        ClientCompat.open(next);
         next.list.setScrollAmount(scrolled);
     }
 

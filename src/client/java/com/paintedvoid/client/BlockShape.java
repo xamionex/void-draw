@@ -1,6 +1,9 @@
 package com.paintedvoid.client;
 
 import com.paintedvoid.PaintKeys;
+import com.paintedvoid.client.compat.BakedQuads;
+import com.paintedvoid.client.compat.BlockModels;
+import com.paintedvoid.client.compat.BlockPart;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
@@ -138,7 +141,7 @@ public final class BlockShape {
     /** Tall plants can have parts with different textures, like the flower and the stem of a sunflower. @return null if there's only one */
     private static ShapeModel parts(Block block, List<Side> sides) {
         Map<TextureAtlasSprite, List<Side>> parts = new LinkedHashMap<>();
-        for (Side s : sides) parts.computeIfAbsent(s.quad.materialInfo().sprite(), k -> new ArrayList<>()).add(s);
+        for (Side s : sides) parts.computeIfAbsent(BakedQuads.sprite(s.quad), k -> new ArrayList<>()).add(s);
         if (parts.size() < 2) return null;
         List<String> names = new ArrayList<>();
         parts.forEach((sprite, of) -> names.add(partName(block, sprite, of)));
@@ -150,7 +153,7 @@ public final class BlockShape {
         String path = sprite.contents().name().getPath();
         String name = path.substring(path.lastIndexOf('/') + 1).replace(PaintKeys.of(block).getPath() + "_", "");
         // the stem in the upper half of a plant is also called "top"
-        if (name.equals("top") && sides.stream().noneMatch(s -> s.quad.direction() == Direction.UP)) name = "stem";
+        if (name.equals("top") && sides.stream().noneMatch(s -> BakedQuads.side(s.quad) == Direction.UP)) name = "stem";
         if (name.endsWith("_top")) name = name.substring(0, name.length() - 4);
         return Character.toUpperCase(name.charAt(0)) + name.substring(1).replace('_', ' ');
     }
@@ -181,20 +184,20 @@ public final class BlockShape {
     }
 
     static BlockState defaultState(Identifier key) {
-        BlockState state = PaintKeys.block(key).defaultBlockState();
+        BlockState state = BlockModels.defaultState(PaintKeys.block(key));
         return PaintKeys.isTopKey(key) ? state.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER) : state;
     }
 
     private static boolean hasSides(BlockState state) {
-        return PaintedBlockModel.of(state) != null && PaintedBlockModel.unpaintedParts(state).stream().anyMatch(part -> !PaintedBlockModel.allQuads(part).isEmpty());
+        return BlockModels.painting(state) != null && BlockModels.unpaintedParts(state).stream().anyMatch(part -> !part.quads().isEmpty());
     }
 
     private static List<Side> sides(Identifier key, BlockState state) {
-        PaintedBlockModel model = PaintedBlockModel.of(state);
+        BlockPainting model = BlockModels.painting(state);
         if (model == null) return List.of();
         List<Side> out = new ArrayList<>();
-        for (var part : PaintedBlockModel.unpaintedParts(state))
-            for (BakedQuad q : PaintedBlockModel.allQuads(part)) {
+        for (BlockPart part : BlockModels.unpaintedParts(state))
+            for (BakedQuad q : part.quads()) {
                 float[][] uv = Retexture.uv(q);
                 for (float[] c : uv) for (int i = 0; i < 2; i++) c[i] = ShapeModel.snap(Math.clamp(c[i], 0f, 1f) * N);
                 out.add(new Side(q, model.faceIndex(key, q), uv));
@@ -222,11 +225,7 @@ public final class BlockShape {
     private static boolean isCube(List<Side> sides) {
         List<Side> outside = new ArrayList<>();
         for (Side s : sides) {
-            Direction d = s.quad.direction();
-            float at = d.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
-            boolean onEdge = true;
-            for (int i = 0; i < 4; i++) onEdge &= Math.abs(s.quad.position(i).get(d.getAxis().ordinal()) - at) < 0.001f;
-            if (onEdge) outside.add(s);
+            if (BakedQuads.isOutside(s.quad)) outside.add(s);
         }
         return pixels(outside).cardinality() == TOTAL;
     }
@@ -236,10 +235,10 @@ public final class BlockShape {
         Set<TextureAtlasSprite> textures = new HashSet<>();
         Map<Set<List<Integer>>, Integer> planes = new HashMap<>();
         for (Side s : sides) {
-            textures.add(s.quad.materialInfo().sprite());
+            textures.add(BakedQuads.sprite(s.quad));
             Set<List<Integer>> corners = new HashSet<>();
             for (int i = 0; i < 4; i++) {
-                Vector3fc p = s.quad.position(i);
+                Vector3fc p = BakedQuads.corner(s.quad, i);
                 corners.add(List.of(Math.round(p.x() * 1000), Math.round(p.y() * 1000), Math.round(p.z() * 1000)));
             }
             planes.merge(corners, 1, Integer::sum);
@@ -252,7 +251,7 @@ public final class BlockShape {
         for (Side s : sides) {
             float[][] corners = new float[4][], uv = new float[4][];
             for (int i = 0; i < 4; i++) {
-                Vector3fc p = s.quad.position(i);
+                Vector3fc p = BakedQuads.corner(s.quad, i);
                 corners[i] = new float[]{p.x() * 16 - 8, p.y() * 16 - 8, p.z() * 16 - 8};
                 uv[i] = new float[]{s.uv[i][0] + PaintKeys.tileX(s.face), s.uv[i][1] + PaintKeys.tileY(s.face)};
             }

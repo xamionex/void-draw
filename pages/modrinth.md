@@ -1,6 +1,6 @@
 # Void Paint
 
-A Fabric mod for **Minecraft 26.4 and 26.4.1**.  
+A Fabric mod for **Minecraft 1.21 to 26.4.1**, including all releases in between.  
 It's written by AI.  
 The world starts out empty, and you and your friends paint it back in.
 
@@ -240,17 +240,22 @@ On a server, copy the `paintedvoid` folder of the other world into the folder of
 
 ## How to install
 
-1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.4.1** or 26.4.
+1. Install [Fabric](https://fabricmc.net/use/) for your version of Minecraft.  
+   It can be any release from **1.21 to 26.4.1**.
 2. Put these two jars in your `.minecraft/mods` folder:
-   - **`void-paint-*+*.jar`** from the [latest release](https://modrinth.com/mod/void-paint/versions)
-   - [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.4.1) for your version of Minecraft
+   - **`void-paint-*+*.jar`** from the [latest release](https://modrinth.com/mod/void-paint/versions).  
+     There are several, so take the one for your version of Minecraft.
+   - [Fabric API](https://modrinth.com/mod/fabric-api/versions) for your version of Minecraft
 3. Start Minecraft with the **Fabric** profile.  
    The setup opens once on the title screen.  
    To turn it off, along with the tutorial, start the game with the program argument `--skip-onboarding`.
 
-It also works with [Sodium](https://modrinth.com/mod/sodium) 0.9.  
-With [Iris](https://modrinth.com/mod/iris) 1.12, unpainted things keep their looks in shader packs and get the light and shadows of the pack.  
+It also works with [Sodium](https://modrinth.com/mod/sodium), [Iris](https://modrinth.com/mod/iris), [Better Block Entities](https://modrinth.com/mod/better-block-entities) and [Enhanced Block Entities](https://modrinth.com/mod/ebe).  
+With Iris, unpainted things keep their looks in shader packs and get the light and shadows of the pack.  
+On Minecraft 1.21 and 1.21.1, Sodium 0.5 only draws the blocks of this mod together with [Indium](https://modrinth.com/mod/indium), and newer versions of Sodium don't need that.  
+On Minecraft 26.1, it needs Sodium 0.8.9 or newer, because 0.8.7 would leave out unpainted blocks.  
 Invisible things then have the color of the sky, but clouds don't show through them.
 
 To play together, everyone needs the mod installed.  
-Worlds from the 1.21.5 version keep their paintings.
+Worlds from void-draw keep their paintings.  
+Worlds also keep them when you update Minecraft, but some mobs look different in newer versions and have to be painted again: magma cubes since 1.21.4, rabbits and most baby mobs since 26.1.

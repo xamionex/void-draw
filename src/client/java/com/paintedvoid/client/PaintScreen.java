@@ -1,5 +1,11 @@
 package com.paintedvoid.client;
 
+import com.paintedvoid.client.compat.ClientCompat;
+import com.paintedvoid.client.compat.Graphics;
+import com.paintedvoid.client.compat.Input;
+import com.paintedvoid.client.compat.ModButton;
+import com.paintedvoid.client.compat.ModScreen;
+import com.paintedvoid.client.compat.SystemClipboard;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.paintedvoid.PaintKeys;
 import com.paintedvoid.PaintOption;
@@ -8,7 +14,6 @@ import com.paintedvoid.net.Payloads;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import com.paintedvoid.client.style.Styles;
 import com.paintedvoid.client.style.Tutorial;
 import net.minecraft.client.gui.components.AbstractSliderButton;
@@ -20,7 +25,6 @@ import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -38,7 +42,7 @@ import java.util.function.Supplier;
  * The pixel editor that opens when you break something nobody has painted yet.
  * Blocks have six faces, each painted separately (or all at once), on their 3D shape or on a flat canvas with a 3D preview you can spin.
  */
-public class PaintScreen extends Screen {
+public class PaintScreen extends ModScreen {
     private static final int N = PaintKeys.SIZE;
     private static final int P = PaintKeys.PIXELS;
     private static final int[] PALETTE = {
@@ -515,7 +519,7 @@ public class PaintScreen extends Screen {
             }
             allBtn = addRenderableWidget(Button.builder(Component.empty(), b -> setAllFaces(!allFaces()))
                     .bounds(bx, by, bw, bh).build());
-            copyBtn = addRenderableWidget(new WrappedButton(bx, by + bh + 2, bw, copyRows * (bh + 2) - 2, b -> copyFace()));
+            copyBtn = addRenderableWidget(new WrappedButton(bx, by + bh + 2, bw, copyRows * (bh + 2) - 2, this::copyFace));
             copyBtn.setMessage(Component.literal(compact ? "Copy blue" : "Copy from blue to selected"));
             int tw = (canvasW - 5 * 2) / 6;
             for (int i = 0; i < 6; i++) {
@@ -530,7 +534,7 @@ public class PaintScreen extends Screen {
         if (roomy) history.show(font, 8, tabY, 18, height - 8, this::addRenderableWidget);
         else {
             if (historyOpen) {
-                for (var child : children()) if (child instanceof AbstractWidget w && w.getX() >= bx && w.getX() < bx + bw) w.setVisible(false);
+                for (var child : children()) if (child instanceof AbstractWidget w && w.getX() >= bx && w.getX() < bx + bw) ClientCompat.setVisible(w, false);
                 history.show(font, bx, historyY + bh + 2, bh, height - 8, this::addRenderableWidget);
             }
             historyBtn = addRenderableWidget(Button.builder(Component.literal(historyOpen ? "< Tools" : "History"), b -> toggleHistory())
@@ -586,8 +590,8 @@ public class PaintScreen extends Screen {
                 rebuildWidgets();
             }).bounds(buttonX, tabY, Math.min(buttonW, 100), 14).build());
             if (open) {
-                originalBtn.setVisible(false);
-                if (otherSideBtn != null) otherSideBtn.setVisible(false);
+                ClientCompat.setVisible(originalBtn, false);
+                if (otherSideBtn != null) ClientCompat.setVisible(otherSideBtn, false);
                 effects.show(buttonX, tabY + 17, buttonW, statusY - 1, this::addRenderableWidget);
             }
         }
@@ -628,7 +632,7 @@ public class PaintScreen extends Screen {
         }
         else if (shapeTabs) t.add("pieces", () -> around(pieceTabs));
         t.add(hasOneCanvas() ? "second_canvas" : "second_view", () -> secondBtn.getRectangle());
-        if (reference != null) t.add("original", () -> showsOriginal() ? new ScreenRectangle(prevX, originalY - 17, Math.max(100, prevSize), prevSize + 17) : originalBtn.isVisible() ? originalBtn.getRectangle() : null);
+        if (reference != null) t.add("original", () -> showsOriginal() ? new ScreenRectangle(prevX, originalY - 17, Math.max(100, prevSize), prevSize + 17) : ClientCompat.isVisible(originalBtn) ? originalBtn.getRectangle() : null);
         t.add("select", () -> toolButtons.get(Tool.SELECT.ordinal()).getRectangle());
         t.add("history", () -> roomy ? new ScreenRectangle(8, tabY, HistoryPanel.WIDTH, height - 8 - tabY) : historyBtn.getRectangle());
         t.add("effects", () -> roomyEffects ? new ScreenRectangle(width - EffectsPanel.WIDTH - 8, tabY, EffectsPanel.WIDTH, height - 8 - tabY) : effectsBtn.getRectangle());
@@ -665,7 +669,7 @@ public class PaintScreen extends Screen {
     private void refreshWornButtons(List<Button> buttons, boolean[] hidden) {
         for (int i = 0; i < buttons.size(); i++) {
             int pc = hidden.length - buttons.size() + i;
-            buttons.get(i).setVisible(piece < 0);
+            ClientCompat.setVisible(buttons.get(i), piece < 0);
             buttons.get(i).setMessage(Component.literal(shape.pieces[pc] + ": " + (hidden[pc] ? "off" : "ON")));
         }
     }
@@ -699,7 +703,7 @@ public class PaintScreen extends Screen {
         return score.colors() >= ClientOptions.percentage(PaintOption.MATCH_COLORS) && score.outlines() >= ClientOptions.percentage(PaintOption.MATCH_OUTLINES);
     }
 
-    private void drawMatch(GuiGraphicsExtractor ctx) {
+    private void drawMatch(Graphics ctx) {
         boolean enough = isGoodEnough();
         if (doneBtn.active != enough) {
             doneBtn.active = enough;
@@ -714,7 +718,7 @@ public class PaintScreen extends Screen {
         if (matchOutlines) drawMatch(ctx, "Outlines", match.of(pixels).outlines(), ClientOptions.percentage(PaintOption.MATCH_OUTLINES), y);
     }
 
-    private void drawMatch(GuiGraphicsExtractor ctx, String name, int percent, int needed, int y) {
+    private void drawMatch(Graphics ctx, String name, int percent, int needed, int y) {
         ctx.text(font, name + ": " + percent + "/" + needed + "%", prevX, y, percent >= needed ? 0xFF55FF55 : 0xFFFF7777, false);
     }
 
@@ -745,7 +749,7 @@ public class PaintScreen extends Screen {
 
         /** The value can be another one after changing the tool. */
         void refresh(boolean show) {
-            setVisible(show);
+            ClientCompat.setVisible(this, show);
             value = get.get();
             updateMessage();
         }
@@ -758,12 +762,20 @@ public class PaintScreen extends Screen {
     }
 
     /** Goes on in the next line if the text is too long. */
-    private static class WrappedButton extends Button.Plain {
-        WrappedButton(int x, int y, int width, int height, OnPress onPress) { super(x, y, width, height, Component.empty(), onPress, DEFAULT_NARRATION); }
+    private static class WrappedButton extends ModButton {
+        private final Runnable onPress;
+
+        WrappedButton(int x, int y, int width, int height, Runnable onPress) {
+            super(x, y, width, height, Component.empty());
+            this.onPress = onPress;
+        }
 
         @Override
-        protected void extractContents(GuiGraphicsExtractor ctx) {
-            extractDefaultSprite(ctx);
+        protected void pressed() { onPress.run(); }
+
+        @Override
+        protected void draw(Graphics ctx) {
+            drawBox(ctx);
             var font = Minecraft.getInstance().font;
             var lines = font.split(getMessage(), getWidth() - 4);
             int y = getY() + (getHeight() - lines.size() * 9 + 1) / 2;
@@ -786,7 +798,7 @@ public class PaintScreen extends Screen {
                     : Component.literal(t == tool ? "> " + t.label : t.label));
         }
         boolean shown = roomy || !historyOpen;
-        sizeBtn.setVisible(shown && tool != Tool.FILL);
+        ClientCompat.setVisible(sizeBtn, shown && tool != Tool.FILL);
         spreadSlider.refresh(shown && tool == Tool.FILL);
         varySlider.refresh(shown && tool.paints());
         coverSlider.refresh(shown && tool == Tool.SOFT);
@@ -834,7 +846,7 @@ public class PaintScreen extends Screen {
     /** Click a face: edit just that one. Shift-click: add it to (or take it out of) the faces you're editing. */
     private void selectFace(int f) {
         settle();
-        if (minecraft.hasShiftDown()) { toggleFace(f); return; }
+        if (Input.isShiftHeld()) { toggleFace(f); return; }
         setFace(f);
         Arrays.fill(linked, false);
         linked[f] = true;
@@ -890,7 +902,7 @@ public class PaintScreen extends Screen {
     /** Shorter, because it covers a part of the preview. */
     private Component previewHelp(int f) {
         Component name = Component.literal(PaintKeys.FACE_NAMES[f] + " face");
-        return minecraft.hasShiftDown() ? name : name.copy().append(Component.literal("\nShift = several").withStyle(ChatFormatting.GRAY));
+        return Input.isShiftHeld() ? name : name.copy().append(Component.literal("\nShift = several").withStyle(ChatFormatting.GRAY));
     }
 
     /** Short, because there can be many: "Top, N, S". */
@@ -1645,9 +1657,9 @@ public class PaintScreen extends Screen {
         if (p == null) return;
         if (side != floating.side()) {
             // over to another side of the shape
-            floating.moveTo(side, area(side), p[0], p[1]);
+            floating.place(side, area(side), p[0], p[1]);
             floating.grab(null, p[0], p[1]);
-        } else floating.drag(p[0], p[1], minecraft.hasShiftDown());
+        } else floating.drag(p[0], p[1], Input.isShiftHeld());
         drawFloating();
     }
 
@@ -1676,7 +1688,7 @@ public class PaintScreen extends Screen {
 
     @Override
     public void onClose() {
-        if (custom > 0) minecraft.gui.setScreen(parent);
+        if (custom > 0) ClientCompat.open(parent);
         else super.onClose();
     }
 
@@ -2124,15 +2136,15 @@ public class PaintScreen extends Screen {
             }
         }
         setFocused(null); // or the shortcuts still go to a text field
-        if (history.mouseClicked(mx, my, event.isLeftMouse()) || colors.mouseClicked(mx, my, event.button())) return true;
-        if (floating != null && !middleClick && clickFloating(mx, my, event.isLeftMouse(), doubleClick)) return true;
-        int[] at = event.isLeftMouse() ? pixelAt(mx, my) : null;
-        if (at != null && at[2] >= 0 && tabbed && minecraft.hasShiftDown()) {
+        if (history.mouseClicked(mx, my, Input.isLeft(event)) || colors.mouseClicked(mx, my, event.button())) return true;
+        if (floating != null && !middleClick && clickFloating(mx, my, Input.isLeft(event), doubleClick)) return true;
+        int[] at = Input.isLeft(event) ? pixelAt(mx, my) : null;
+        if (at != null && at[2] >= 0 && tabbed && Input.isShiftHeld()) {
             dragging = 8;
             selectFace(at[1] / N);
             return true;
         }
-        if (event.isLeftMouse() && floating == null) {
+        if (Input.isLeft(event) && floating == null) {
             takeOver(); // or the numbers of the layers can change later
             pulled = mirrorDotUnder(mx, my);
             if (pulled != null) {
@@ -2151,7 +2163,7 @@ public class PaintScreen extends Screen {
             pressX = mx;
             pressY = my;
             previewMoved = false;
-            if (event.isLeftMouse()) {
+            if (Input.isLeft(event)) {
                 startPainting();
                 if (hit != null && dragging == 1) applyTool(hit, mx, my, true, false);
             } else {
@@ -2162,10 +2174,10 @@ public class PaintScreen extends Screen {
         int[] c = canvasCell(mx, my);
         if (c != null) {
             dragging = 1;
-            applyTool(c, mx, my, true, !event.isLeftMouse());
+            applyTool(c, mx, my, true, !Input.isLeft(event));
             return true;
         }
-        if (shape == null && faces == 1 && !event.isLeftMouse() && inOriginal(mx, my)) {
+        if (shape == null && faces == 1 && !Input.isLeft(event) && inOriginal(mx, my)) {
             pickColor(originalAt(mx, my));
             return true;
         }
@@ -2202,7 +2214,7 @@ public class PaintScreen extends Screen {
             int x = pickX + (i % 6) * (sw + 1), y = ry + (i / 6) * (sw + 1);
             if (mx >= x && mx < x + sw && my >= y && my < y + sw) { setColor(RECENT.get(i)); return true; }
         }
-        if (!event.isLeftMouse()) return false;
+        if (!Input.isLeft(event)) return false;
         startPainting();
         return true;
     }
@@ -2228,7 +2240,7 @@ public class PaintScreen extends Screen {
             int[] at = pixelAt(mx, my);
             if (at == null && stroke != null) stroke.lift();
             // the spray goes on by itself once it has started
-            if (at != null && event.isLeftMouse() && (tool.drags() || tool == Tool.SPRAY && stroke == null)) applyTool(at, mx, my, stroke == null, false);
+            if (at != null && Input.isLeft(event) && (tool.drags() || tool == Tool.SPRAY && stroke == null)) applyTool(at, mx, my, stroke == null, false);
             return true;
         }
         if (dragging == 6) {
@@ -2253,14 +2265,14 @@ public class PaintScreen extends Screen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         double mx = event.x(), my = event.y();
-        boolean picks = !event.isLeftMouse() && !previewMoved;
+        boolean picks = !Input.isLeft(event) && !previewMoved;
         if ((dragging == 4 || dragging == 6 || dragging == 10) && picks && inOriginal(mx, my)) {
             pickColor(originalAt(mx, my));
         } else if ((dragging == 6 || dragging == 10) && picks) {
             int[] hit = pixelAt(mx, my);
             if (hit != null) applyTool(hit, mx, my, true, true);
         }
-        if (dragging == 6 && !previewMoved && event.isLeftMouse()) {
+        if (dragging == 6 && !previewMoved && Input.isLeft(event)) {
             floating = null; // a click next to it
             int[] hit = in3d() && tabbed && showsPreview() ? pickShape(shape, otherSideView(), mx, my) : null;
             if (hit != null) selectFace(hit[1] / N);
@@ -2282,7 +2294,7 @@ public class PaintScreen extends Screen {
         if (tutorial != null && tutorial.mouseScrolled(mx, my)) return true;
         if (colors.mouseScrolled(mx, my, dy)) return true;
         boolean swapped = PersonalOptions.scrollZooms();
-        if (minecraft.hasControlDown() != swapped && !isOverFloating(mx, my)) {
+        if (Input.isControlHeld() != swapped && !isOverFloating(mx, my)) {
             ZoomedView view = zoomedView(mx, my);
             if (view != null) {
                 view.zoom.scroll(dy, mx, my, view.x, view.y, view.size);
@@ -2296,7 +2308,7 @@ public class PaintScreen extends Screen {
         scrolled -= steps;
         if (floating != null) {
             if (steps != 0) {
-                floating.scroll(steps, minecraft.hasShiftDown(), minecraft.hasControlDown() && (!swapped || isOverFloating(mx, my)));
+                floating.scroll(steps, Input.isShiftHeld(), Input.isControlHeld() && (!swapped || isOverFloating(mx, my)));
                 drawFloating();
             }
             return true;
@@ -2326,7 +2338,7 @@ public class PaintScreen extends Screen {
         }
         if (tutorial != null && tutorial.keyPressed(event)) return true;
         // letters go by what's printed on the key, numbers by where it is (some keyboards need shift to type them)
-        int letter = event.shortcutKey(), number = event.key() - InputConstants.KEY_1;
+        int letter = Input.letter(event), number = event.key() - InputConstants.KEY_1;
         if (letter == 'z' && event.hasControlDown()) { undo(); return true; }
         if ((event.key() == InputConstants.KEY_0 || event.key() == InputConstants.KEY_NUMPAD0) && event.hasControlDown()) {
             ZoomedView view = zoomedView(lastMouseX, lastMouseY);
@@ -2422,7 +2434,7 @@ public class PaintScreen extends Screen {
         batch.border(left, top, place.outX(Math.min(x2, N)) - left, place.outY(Math.min(y2, N)) - top, color);
     }
 
-    private void drawTiles(GuiGraphicsExtractor ctx, QuadBatch behind, int[] pixels, int top) {
+    private void drawTiles(Graphics ctx, QuadBatch behind, int[] pixels, int top) {
         int tile = prevSize / 3, pv = tile / N;
         behind.fill(prevX - 1, top - 1, prevX + tile * 3 + 1, top + tile * 3 + 1, Styles.line(0xFF000000));
         behind.fill(prevX, top, prevX + tile * 3, top + tile * 3, 0xFF000000);
@@ -2443,11 +2455,11 @@ public class PaintScreen extends Screen {
     }
 
     /** Enlarged views are cut off at their edges. */
-    private static QuadBatch clipped(GuiGraphicsExtractor ctx, int x, int y, int size, int margin) {
+    private static QuadBatch clipped(Graphics ctx, int x, int y, int size, int margin) {
         return QuadBatch.start(ctx, new ScreenRectangle(x - margin, y - margin, size + 2 * margin, size + 2 * margin));
     }
 
-    private void drawZoom(GuiGraphicsExtractor ctx, Zoom zoom, int x, int bottom) {
+    private void drawZoom(Graphics ctx, Zoom zoom, int x, int bottom) {
         if (!zoom.isOn()) return;
         String text = Math.round(zoom.scale() * 100) + "%";
         ctx.fill(x, bottom - 11, x + font.width(text) + 4, bottom, Styles.solid(0xC0000000));
@@ -2459,8 +2471,8 @@ public class PaintScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor ctx) {
-        super.extractRenderState(ctx);
+    protected void draw(Graphics ctx) {
+        super.draw(ctx);
         effects.update();
         int mouseX = ctx.mouseX(), mouseY = ctx.mouseY();
         lastMouseX = mouseX;
@@ -2502,10 +2514,10 @@ public class PaintScreen extends Screen {
         if (showsSecond()) drawPaintable(ctx, batch, pane(true), mouseX, mouseY);
         if (floating != null) drawDots(clipped(ctx, canvasX, activePlace().y, size, DOT));
         // these are on top of it
-        if (shape != null) for (Button b : wornButtons) b.extractRenderState(ctx);
+        if (shape != null) for (Button b : wornButtons) ctx.widget(b);
         drawZoom(ctx, zoom, canvasX, canvasY + size);
         if (showsSecond()) {
-            for (Button b : wornButtons2) b.extractRenderState(ctx);
+            for (Button b : wornButtons2) ctx.widget(b);
             drawZoom(ctx, zoom2, viewX, secondY + viewSize);
         }
 
@@ -2627,7 +2639,7 @@ public class PaintScreen extends Screen {
     }
 
     /** One of the views that can be painted on. */
-    private void drawPaintable(GuiGraphicsExtractor ctx, QuadBatch behind, Pane pane, int mouseX, int mouseY) {
+    private void drawPaintable(Graphics ctx, QuadBatch behind, Pane pane, int mouseX, int mouseY) {
         ZoomedView p = pane.place;
         behind.fill(p.x - 2, p.y - 2, p.x + p.size + 2, p.y + p.size + 2, Styles.line(0xFF000000));
         if (pane.shape == null) drawCanvas(clipped(ctx, p.x, p.y, p.size, 0), p, mouseX, mouseY);
@@ -2672,7 +2684,7 @@ public class PaintScreen extends Screen {
     }
 
     /** Which faces are chosen. @return where the text ends */
-    private int drawEditing(GuiGraphicsExtractor ctx, int y) {
+    private int drawEditing(Graphics ctx, int y) {
         String editing = flat ? "Same on every side" : allFaces() ? "Editing: all faces" : linkedCount() == 0 ? "Editing: any face" : "Editing: " + linkedNames();
         // the effects can be next to it
         int end = roomyEffects ? width - EffectsPanel.SPACE : width;
@@ -2754,7 +2766,7 @@ public class PaintScreen extends Screen {
         brushSize = 3;
         int[] before = pixels.clone();
         double mx = viewX + viewSize / 2.0, my = viewY + viewSize / 2.0;
-        var click = new MouseButtonEvent(mx, my, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+        var click = Input.leftClick(mx, my);
         mouseClicked(click, false);
         mouseReleased(click);
         int changed = 0;

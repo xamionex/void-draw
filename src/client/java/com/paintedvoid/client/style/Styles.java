@@ -19,7 +19,7 @@ import java.util.Properties;
  * The style that the player chose, and what it does to everything that the game draws on our screens.
  * Buttons, sliders and so on are normal ones. While one of our screens is drawn, the mixins ask here first whether something else should be drawn instead of their textures.
  *
- * Void Paint and Void Record both have this package, so that each works without the other. The files should stay the same, apart from the names in StyleHome.
+ * Void Paint, Void Record and Rulix all have this package, so that each works without the other. The files should stay the same, apart from the names in StyleHome.
  */
 public final class Styles {
     private static final String OURS = Styles.class.getPackageName().replace(".style", "");

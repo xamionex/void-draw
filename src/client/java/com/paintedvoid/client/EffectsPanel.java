@@ -1,5 +1,8 @@
 package com.paintedvoid.client;
 
+import com.paintedvoid.client.compat.Graphics;
+import com.paintedvoid.client.compat.ModList;
+import com.paintedvoid.client.compat.ModRow;
 import com.paintedvoid.client.style.Styles;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -8,7 +11,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -108,7 +110,7 @@ final class EffectsPanel {
         List<Row> all = new ArrayList<>();
         if (picking) for (PaintEffect.Kind kind : PaintEffect.Kind.values()) all.add(new Row(kind));
         else for (int i = 0; i < effects.size(); i++) all.add(new Row(i));
-        rows.fill(all);
+        rows.setRows(all);
         refresh();
     }
 
@@ -141,27 +143,25 @@ final class EffectsPanel {
         refresh();
     }
 
-    private final class Rows extends ContainerObjectSelectionList<Row> {
+    private final class Rows extends ModList<Row> {
         Rows(int x, int y, int width, int height) {
-            super(Minecraft.getInstance(), width, height, y, SLIDER);
+            super(width, height, y, SLIDER);
             setX(x);
-            centerListVertically = false;
-        }
-
-        void fill(List<Row> all) {
-            clearEntries();
-            for (Row row : all) addEntry(row, row.height());
         }
 
         @Override public int getRowLeft() { return getX(); }
         @Override public int getRowWidth() { return getWidth() - 7; }
         @Override protected int scrollBarX() { return getRight() - 6; }
-        @Override protected void extractListSeparators(GuiGraphicsExtractor ctx) {}
-        @Override protected void extractListBackground(GuiGraphicsExtractor ctx) { ctx.fill(getX(), getY(), getRight(), getBottom(), Styles.panel(0x60000000)); }
 
         @Override
-        public void extractWidgetRenderState(GuiGraphicsExtractor ctx) {
-            super.extractWidgetRenderState(ctx);
+        protected boolean drawBackground(GuiGraphicsExtractor ctx) {
+            ctx.fill(getX(), getY(), getRight(), getBottom(), Styles.panel(0x60000000));
+            return true;
+        }
+
+        @Override
+        protected void draw(Graphics ctx) {
+            super.draw(ctx);
             if (!children().isEmpty()) return;
             Font font = Minecraft.getInstance().font;
             int y = getY() + 5;
@@ -174,7 +174,7 @@ final class EffectsPanel {
     }
 
     /** Either an effect with its settings below, or a kind to choose. */
-    private final class Row extends ContainerObjectSelectionList.Entry<Row> {
+    private final class Row extends ModRow<Row> {
         private final int index;
         private final List<AbstractWidget> widgets = new ArrayList<>();
 
@@ -218,7 +218,8 @@ final class EffectsPanel {
 
         private boolean isMirror() { return !isKind() && effects.get(index).kind() == PaintEffect.Kind.MIRROR; }
 
-        int height() { return isKind() ? SLIDER : TITLE + (isMirror() ? 10 : 0) + widgets.size() * SLIDER + 4; }
+        @Override
+        protected int height() { return isKind() ? SLIDER : TITLE + (isMirror() ? 10 : 0) + widgets.size() * SLIDER + 4; }
 
         @Override
         public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
@@ -227,7 +228,7 @@ final class EffectsPanel {
         }
 
         @Override
-        public void extractContent(GuiGraphicsExtractor ctx, boolean hovered) {
+        protected void draw(Graphics ctx, boolean hovered) {
             int x = getX() + 1, y = getY();
             if (!isKind()) {
                 int color = index == selected ? Styles.mark(0xFFFFFF55) : hovered ? Styles.text(0xFFAAAAAA) : Styles.line(0xFF555555);
@@ -240,7 +241,7 @@ final class EffectsPanel {
             }
             for (AbstractWidget w : widgets) {
                 w.setPosition(x, y);
-                w.extractRenderState(ctx);
+                ctx.widget(w);
                 y += SLIDER;
             }
         }

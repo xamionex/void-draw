@@ -3,6 +3,7 @@ package com.paintedvoid.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.paintedvoid.PaintKeys;
+import com.paintedvoid.client.compat.Cubes;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
@@ -256,18 +257,17 @@ public final class ShapeModel {
     private void addModel(int piece, ModelPart part, boolean foot) {
         var ms = new PoseStack();
         ms.translate(0f, 0.5625f, foot ? -1f : 0f);
-        ms.rotateDegrees(Axis.XP, 90f);
+        ms.rotate(Axis.XP.rotationDegrees(90f));
         ms.translate(0.5f, 0.5f, 0.5f);
-        ms.rotateDegrees(Axis.ZP, 180f + Direction.SOUTH.toYRot());
+        ms.rotate(Axis.ZP.rotationDegrees(180f + Direction.SOUTH.toYRot()));
         ms.translate(-0.5f, -0.5f, -0.5f);
         part.visit(ms, (pose, path, index, cube) -> {
             var mat = pose.pose();
             float[] mid = toPx(mat, (cube.minX + cube.maxX) / 2, (cube.minY + cube.maxY) / 2, (cube.minZ + cube.maxZ) / 2);
-            for (var quad : cube.polygons) {
-                var vs = quad.vertices();
-                float[][] pts = new float[4][];
-                for (int i = 0; i < 4; i++) pts[i] = toPx(mat, vs[i].x(), vs[i].y(), vs[i].z());
-                float u1 = vs[1].u() * texW, v1 = vs[1].v() * texH, u2 = vs[0].u() * texW, v2 = vs[2].v() * texH;
+            for (Cubes.Side side : Cubes.sides(cube)) {
+                float[][] pts = new float[4][], uv = side.uv();
+                for (int i = 0; i < 4; i++) pts[i] = toPx(mat, side.corners()[i]);
+                float u1 = uv[1][0] * texW, v1 = uv[1][1] * texH, u2 = uv[0][0] * texW, v2 = uv[2][1] * texH;
                 if (Math.abs(u2 - u1) < 0.01f || Math.abs(v2 - v1) < 0.01f) continue;
                 faces.add(new Face(pts, u1, v1, u2, v2, piece, shadeOf(normal(pts)), mid));
             }
@@ -279,6 +279,8 @@ public final class ShapeModel {
         var v = mat.transformPosition(x / 16f, y / 16f, z / 16f, new Vector3f());
         return new float[]{v.x * 16f, v.y * 16f, v.z * 16f};
     }
+
+    static float[] toPx(Matrix4f mat, float[] point) { return toPx(mat, point[0], point[1], point[2]); }
 
     static float[] normal(float[][] p) {
         float ax = p[1][0] - p[0][0], ay = p[1][1] - p[0][1], az = p[1][2] - p[0][2];

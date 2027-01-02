@@ -5,7 +5,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.Arrays;
 
 /** Copied pixels, or a picture from outside of the game. */
-record Picture(int w, int h, int[] px) {
+public record Picture(int w, int h, int[] px) {
     boolean looksLike(@Nullable Picture other) { return other != null && w == other.w && h == other.h && Arrays.equals(px, other.px); }
 
     /** Makes it smaller or bigger. Smaller ones get the average color of everything that ends up in a pixel, bigger ones keep hard edges. */

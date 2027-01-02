@@ -2,11 +2,13 @@ package com.paintedvoid.client;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.paintedvoid.PaintKeys;
-import com.paintedvoid.client.mixin.SpriteContentsAccessor;
-import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
-import net.minecraft.client.renderer.texture.SpriteContents;
+import com.paintedvoid.client.compat.BakedQuads;
+import com.paintedvoid.client.compat.BlockModels;
+import com.paintedvoid.client.compat.BlockPart;
+import com.paintedvoid.client.compat.Images;
+import com.paintedvoid.client.compat.Textures;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
-import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -51,7 +53,7 @@ final class BedShape {
     }
 
     /** Paints the model of one half of a bed. */
-    static List<BakedQuad> quads(List<BakedQuad> in, int piece, Direction facing, Material.Baked[] paint) {
+    static List<BakedQuad> quads(List<BakedQuad> in, int piece, Direction facing, TextureAtlasSprite[] paint) {
         List<BakedQuad> out = new ArrayList<>(in.size());
         for (BakedQuad q : in) {
             float[][] corners = corners(q, piece, facing);
@@ -86,15 +88,15 @@ final class BedShape {
         int[] out = new int[SHAPE.texW * SHAPE.texH];
         for (BedPart half : BedPart.values()) {
             BlockState state = bed.setValue(BedBlock.PART, half);
-            for (BlockStateModelPart p : PaintedBlockModel.unpaintedParts(state))
-                for (BakedQuad q : PaintedBlockModel.allQuads(p)) copyTexture(q, pieceOf(state), state.getValue(BedBlock.FACING), out);
+            for (BlockPart p : BlockModels.unpaintedParts(state))
+                for (BakedQuad q : p.quads()) copyTexture(q, pieceOf(state), state.getValue(BedBlock.FACING), out);
         }
         return out;
     }
 
     private static void copyTexture(BakedQuad q, int piece, Direction facing, int[] out) {
-        SpriteContents tex = q.materialInfo().sprite().contents();
-        NativeImage img = ((SpriteContentsAccessor) tex).paintedvoid$getImage();
+        var tex = BakedQuads.sprite(q).contents();
+        NativeImage img = Textures.image(BakedQuads.sprite(q));
         float[][] c = corners(q, piece, facing), uv = Retexture.uv(q);
         ShapeModel.Face f = SHAPE.faces.get(sideAt(c, piece));
         for (int v = f.vMin(); v < f.vMax(); v++)
@@ -103,7 +105,7 @@ final class BedShape {
                 float a = along(c[0], c[1], middle), b = along(c[0], c[3], middle);
                 float x = uv[0][0] + a * (uv[1][0] - uv[0][0]) + b * (uv[3][0] - uv[0][0]);
                 float y = uv[0][1] + a * (uv[1][1] - uv[0][1]) + b * (uv[3][1] - uv[0][1]);
-                out[v * SHAPE.texW + u] = img.getPixel(Math.clamp((int) (x * tex.width()), 0, tex.width() - 1),
+                out[v * SHAPE.texW + u] = Images.get(img, Math.clamp((int) (x * tex.width()), 0, tex.width() - 1),
                         Math.clamp((int) (y * tex.height()), 0, tex.height() - 1));
             }
     }
@@ -117,7 +119,7 @@ final class BedShape {
     private static float[][] corners(BakedQuad q, int piece, Direction facing) {
         float[][] out = new float[4][];
         for (int i = 0; i < 4; i++) {
-            Vector3fc p = q.position(i);
+            Vector3fc p = BakedQuads.corner(q, i);
             float x = p.x() * 16 - 8, z = p.z() * 16 - 8;
             float sx = x * facing.getStepZ() - z * facing.getStepX() + 8, sz = x * facing.getStepX() + z * facing.getStepZ() + 8;
             out[i] = new float[]{sx, p.y() * 16, piece == ShapeModel.BED_FOOT ? sz - 16 : sz};

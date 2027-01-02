@@ -3,6 +3,7 @@ package com.paintedvoid.client;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.paintedvoid.PaintKeys;
 import com.paintedvoid.PaintedVoid;
+import com.paintedvoid.client.compat.Images;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
@@ -38,7 +39,7 @@ final class CustomLooks {
         PIXELS[number - 1] = pixels.clone();
         changed();
         try (NativeImage img = new NativeImage(N, N, false)) {
-            for (int i = 0; i < pixels.length; i++) img.setPixel(i % N, i / N, pixels[i]);
+            for (int i = 0; i < pixels.length; i++) Images.set(img, i % N, i / N, pixels[i]);
             Files.createDirectories(FOLDER);
             img.writeToFile(file(number));
             if (effects.length > 0) Files.write(effectsFile(number), effects);
@@ -53,7 +54,7 @@ final class CustomLooks {
             if (!Files.exists(file(number))) continue;
             try (var in = Files.newInputStream(file(number)); NativeImage img = NativeImage.read(in)) {
                 int[] pixels = PIXELS[number - 1];
-                for (int i = 0; i < pixels.length; i++) pixels[i] = img.getPixel(i % N * img.getWidth() / N, i / N * img.getHeight() / N);
+                for (int i = 0; i < pixels.length; i++) pixels[i] = Images.get(img, i % N * img.getWidth() / N, i / N * img.getHeight() / N);
             } catch (IOException e) {
                 PaintedVoid.LOGGER.warn("Could not read {}", file(number), e);
             }
@@ -63,7 +64,7 @@ final class CustomLooks {
 
     private static void changed() {
         version++;
-        LookUniforms.updateSheet();
+        LookData.updateSheet();
     }
 
     private static Path effectsFile(int number) { return FOLDER.resolve("custom_" + number + ".effects"); }

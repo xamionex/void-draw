@@ -2,16 +2,18 @@ package com.paintedvoid.client;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.paintedvoid.PaintKeys;
-import com.paintedvoid.client.mixin.SpriteContentsAccessor;
+import com.paintedvoid.client.compat.BakedQuads;
+import com.paintedvoid.client.compat.BlockModels;
+import com.paintedvoid.client.compat.BlockPart;
+import com.paintedvoid.client.compat.Images;
+import com.paintedvoid.client.compat.SpecialModels;
+import com.paintedvoid.client.compat.Textures;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.data.AtlasIds;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.ARGB;
 import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -30,33 +32,32 @@ final class OriginalTexture {
 
     /** @param over only replace the pixels that aren't clear in the sprite */
     private static void copySprite(TextureAtlasSprite s, int[] out, int offset, int tint, boolean over) {
-        NativeImage img = ((SpriteContentsAccessor) s.contents()).paintedvoid$getImage();
+        NativeImage img = Textures.image(s);
         int w = s.contents().width(), h = s.contents().height();
         for (int y = 0; y < N; y++)
             for (int x = 0; x < N; x++) {
-                int p = img.getPixel(x * w / N, y * h / N);
-                if (!over || p >>> 24 != 0) out[offset + y * N + x] = ARGB.multiply(p, tint);
+                int p = Images.get(img, x * w / N, y * h / N);
+                if (!over || p >>> 24 != 0) out[offset + y * N + x] = Images.multiply(p, tint);
             }
     }
 
     private static int tint(BlockState state, BakedQuad quad) {
-        if (!quad.materialInfo().isTinted()) return -1;
-        var source = Minecraft.getInstance().getBlockColors().getTintSource(state, quad.materialInfo().tintIndex());
-        return source == null ? -1 : 0xFF000000 | source.color(state);
+        int index = BakedQuads.tintIndex(quad);
+        return index < 0 ? -1 : BlockModels.color(state, index);
     }
 
     /** Does this side cover a whole face of the block? */
     private static boolean isWhole(BakedQuad q) {
         for (int i = 0; i < 4; i++)
             for (Direction.Axis axis : Direction.Axis.values()) {
-                float at = q.position(i).get(axis.ordinal());
-                if (axis != q.direction().getAxis() && Math.min(Math.abs(at), Math.abs(at - 1)) > 0.001f) return false;
+                float at = BakedQuads.corner(q, i).get(axis.ordinal());
+                if (axis != BakedQuads.side(q).getAxis() && Math.min(Math.abs(at), Math.abs(at - 1)) > 0.001f) return false;
             }
         return true;
     }
 
     private static int[] item(Identifier key) {
-        var atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.ITEMS);
+        TextureAtlas atlas = Textures.items();
         TextureAtlasSprite s = atlas.getSprite(key);
         if (!s.contents().name().equals(key)) return null;
         int[] out = new int[P];
@@ -74,32 +75,32 @@ final class OriginalTexture {
             int[] out = new int[faces * P];
             Block block = PaintKeys.block(key);
             BlockState state = BlockShape.displayState(key);
-            PaintedBlockModel painted = PaintedBlockModel.of(state);
-            ToIntFunction<BakedQuad> face = q -> painted == null ? q.direction().ordinal() : painted.faceIndex(key, q);
+            BlockPainting painted = BlockModels.painting(state);
+            ToIntFunction<BakedQuad> face = q -> painted == null ? BakedQuads.side(q).ordinal() : painted.faceIndex(key, q);
             ModelShape special = ModelShape.of(block);
-            List<BlockStateModelPart> parts = PaintedBlockModel.unpaintedParts(state);
+            List<BlockPart> parts = BlockModels.unpaintedParts(state);
             TextureAtlasSprite particle = null;
             BakedQuad[] perFace = new BakedQuad[6];
-            for (BlockStateModelPart p : parts) {
-                if (particle == null) particle = p.particleMaterial().sprite();
-                for (BakedQuad q : PaintedBlockModel.quadsOutsideFirst(p)) {
+            for (BlockPart p : parts) {
+                if (particle == null) particle = p.particle();
+                for (BakedQuad q : p.quadsOutsideFirst()) {
                     int f = face.applyAsInt(q);
                     if (perFace[f] == null) perFace[f] = q;
                 }
             }
-            if (special != null && perFace[0] == null && parts.stream().allMatch(p -> PaintedBlockModel.allQuads(p).isEmpty())) return special.reference();
+            if (special != null && perFace[0] == null && parts.stream().allMatch(p -> p.quads().isEmpty())) return special.reference();
             if (particle == null) return null;
             for (int f = 0; f < faces; f++) {
                 BakedQuad q = faces == 1 ? null : perFace[f];
                 if (q == null) copySprite(particle, out, f * P, block == Blocks.WATER ? WATER : -1, false);
-                else copySprite(q.materialInfo().sprite(), out, f * P, tint(state, q), false);
+                else copySprite(BakedQuads.sprite(q), out, f * P, tint(state, q), false);
             }
             // a second layer on top, like the grass on the sides of grass blocks
-            if (faces == 6) for (BlockStateModelPart p : parts)
-                for (BakedQuad q : PaintedBlockModel.quadsOutsideFirst(p)) {
+            if (faces == 6) for (BlockPart p : parts)
+                for (BakedQuad q : p.quadsOutsideFirst()) {
                     int f = face.applyAsInt(q);
-                    if (q != perFace[f] && q.materialInfo().sprite() != perFace[f].materialInfo().sprite() && isWhole(q) && isWhole(perFace[f]))
-                        copySprite(q.materialInfo().sprite(), out, f * P, tint(state, q), true);
+                    if (q != perFace[f] && BakedQuads.sprite(q) != BakedQuads.sprite(perFace[f]) && isWhole(q) && isWhole(perFace[f]))
+                        copySprite(BakedQuads.sprite(q), out, f * P, tint(state, q), true);
                 }
             if (special != null) {
                 int[] model = special.reference();
@@ -113,22 +114,25 @@ final class OriginalTexture {
 
     /** The normal armour / shield texture, in the same 64x64 layout as the painting. */
     static int[] ofShape(Identifier key) {
-        if (PaintKeys.isBedKey(key)) return BedShape.reference(BuiltInRegistries.BLOCK.getValue(key).defaultBlockState());
+        boolean bed = PaintKeys.isBedKey(key);
+        if (bed && !ModelShape.isSpecial(PaintKeys.block(key))) return BedShape.reference(PaintKeys.block(key).defaultBlockState());
         int[] out = new int[PaintKeys.MAX_PIXELS];
         boolean any;
-        if (PaintKeys.isArmorKey(key)) {
-            Identifier set = PaintKeys.armorSet(key);
-            String asset = set.getPath().substring("armor/".length());
-            boolean leather = set.equals(Identifier.withDefaultNamespace("armor/leather"));
-            any = armor(out, key, "humanoid/" + asset, 0, leather) | armor(out, key, "humanoid_leggings/" + asset, 32, leather);
+        if (bed) {
+            any = readInto(out, SpecialModels.pieces(PaintKeys.block(key)).getFirst().file(), 0, 64, -1);
+        } else if (PaintKeys.isArmorKey(key)) {
+            Identifier set = PaintKeys.armorSet(key).withPath(path -> path.substring("armor/".length()));
+            any = armor(out, set, false) | armor(out, set, true);
         } else {
-            any = readInto(out, Identifier.withDefaultNamespace("textures/entity/shield/shield_base_nopattern.png"), 0, 64, -1);
+            any = readInto(out, Textures.SHIELD, 0, 64, -1);
         }
         return any ? out : null;
     }
 
-    private static boolean armor(int[] out, Identifier key, String file, int v0, boolean leather) {
-        Identifier texture = Identifier.fromNamespaceAndPath(key.getNamespace(), "textures/entity/equipment/" + file + ".png");
+    private static boolean armor(int[] out, Identifier set, boolean leggings) {
+        Identifier texture = Textures.armor(set, leggings);
+        boolean leather = set.equals(Identifier.withDefaultNamespace("leather"));
+        int v0 = leggings ? 32 : 0;
         boolean any = readInto(out, texture, v0, 32, leather ? DyedItemColor.LEATHER_COLOR : -1);
         if (leather) readInto(out, texture.withPath(path -> path.replace(".png", "_overlay.png")), v0, 32, -1);
         return any;
@@ -139,8 +143,8 @@ final class OriginalTexture {
              NativeImage img = NativeImage.read(in)) {
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < 64; x++) {
-                    int p = img.getPixel(x * img.getWidth() / 64, y * img.getHeight() / h);
-                    if (p >>> 24 != 0) out[(v0 + y) * 64 + x] = ARGB.multiply(p, tint);
+                    int p = Images.get(img, x * img.getWidth() / 64, y * img.getHeight() / h);
+                    if (p >>> 24 != 0) out[(v0 + y) * 64 + x] = Images.multiply(p, tint);
                 }
             return true;
         } catch (Exception e) {

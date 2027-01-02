@@ -1,10 +1,10 @@
 package com.paintedvoid.client;
 
+import com.paintedvoid.client.compat.ClientCompat;
 import com.paintedvoid.PaintOption;
 import com.paintedvoid.net.Payloads;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
-import net.minecraft.server.permissions.Permissions;
 
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -44,7 +44,7 @@ public final class ClientOptions {
     /** Players can become operators after they joined, which the game itself keeps track of. */
     public static boolean editable() {
         var player = Minecraft.getInstance().player;
-        return editable || player != null && player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
+        return editable || player != null && ClientCompat.isOperator(player);
     }
 
     static void accept(Payloads.Percentages p) { percentages = p.values(); }

@@ -1,14 +1,21 @@
 #version 460 core
 
-// The same as look_terrain.fsh for the chunks of Sodium.
+// The same as look_terrain.fsh for the chunks of Sodium. Before 26.2, SodiumLook makes one.
 
+//? if >=26.2
 #include <sodium:globals.glsl>
+//? if >=26.2
 #include <sodium:fog.glsl>
 #include <paintedvoid:look.glsl>
 
 layout(location = 0) in vec4 v_Color;
 layout(location = 1) in vec2 v_TexCoord;
 layout(location = 2) in vec2 v_FragDistance;
+//? if <26.3 {
+/*#ifdef OLD_FADE_NAME
+#define v_fadeFactor fadeFactor
+#endif
+*///?}
 layout(location = 3) in float v_fadeFactor;
 
 uniform sampler2D u_BlockTex;

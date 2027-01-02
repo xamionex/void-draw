@@ -2,6 +2,7 @@ package com.paintedvoid;
 
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.paintedvoid.compat.Compat;
 import com.paintedvoid.net.Payloads;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -19,7 +20,6 @@ import net.minecraft.commands.arguments.BooleanArgument;
 import net.minecraft.commands.arguments.IntegerArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -45,9 +45,9 @@ public class PaintedVoid implements ModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(Payloads.ArmorPieces.ID, Payloads.ArmorPieces.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.Halves.ID, Payloads.Halves.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.ArmorPieces.ID, Payloads.ArmorPieces.CODEC);
-        PayloadTypeRegistry.serverboundPlay().registerLarge(Payloads.SubmitPaint.ID, Payloads.SubmitPaint.CODEC, Payloads.MAX_BYTES);
-        PayloadTypeRegistry.serverboundPlay().registerLarge(Payloads.SubmitLayer.ID, Payloads.SubmitLayer.CODEC, Payloads.MAX_BYTES);
-        PayloadTypeRegistry.serverboundPlay().registerLarge(Payloads.SubmitEffects.ID, Payloads.SubmitEffects.CODEC, Payloads.MAX_EFFECT_BYTES + 1024);
+        Compat.registerLarge(PayloadTypeRegistry.serverboundPlay(), Payloads.SubmitPaint.ID, Payloads.SubmitPaint.CODEC, Payloads.MAX_BYTES);
+        Compat.registerLarge(PayloadTypeRegistry.serverboundPlay(), Payloads.SubmitLayer.ID, Payloads.SubmitLayer.CODEC, Payloads.MAX_BYTES);
+        Compat.registerLarge(PayloadTypeRegistry.serverboundPlay(), Payloads.SubmitEffects.ID, Payloads.SubmitEffects.CODEC, Payloads.MAX_EFFECT_BYTES + 1024);
         PayloadTypeRegistry.clientboundPlay().register(Payloads.SyncEffects.ID, Payloads.SyncEffects.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Payloads.MobLayers.ID, Payloads.MobLayers.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Payloads.PaintMob.ID, Payloads.PaintMob.CODEC);
@@ -154,7 +154,7 @@ public class PaintedVoid implements ModInitializer {
                 if (paintServer == null) return 0;
                 // not in requires(), which can't check for the host of a world without cheats
                 ServerPlayer player = ctx.getSource().getPlayer();
-                if (player != null ? !paintServer.canChangeOptions(player) : !ctx.getSource().permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
+                if (player != null ? !paintServer.canChangeOptions(player) : !Compat.isOperator(ctx.getSource())) {
                     ctx.getSource().sendFailure(Component.literal("Only the host and operators can change these."));
                     return 0;
                 }

@@ -1,11 +1,10 @@
 package com.paintedvoid.client;
 
+import com.paintedvoid.client.compat.Graphics;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.paintedvoid.client.style.Styles;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
-import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 
@@ -203,7 +202,7 @@ final class ColorPanel {
 
     // ------------------------------------------------------------------ drawing
 
-    void draw(GuiGraphicsExtractor ctx, QuadBatch batch, Font font, int mx, int my) {
+    void draw(Graphics ctx, QuadBatch batch, Font font, int mx, int my) {
         follow();
         if (!shown) return;
         int count = SavedColors.ALL.size(), hover = menu >= 0 || pressed >= 0 && !dragging ? -1 : at(mx, my), first = (int) scroll * COLUMNS;
@@ -255,14 +254,14 @@ final class ColorPanel {
     }
 
     /** On top of everything else. */
-    void drawMenu(GuiGraphicsExtractor ctx, Font font, int mx, int my) {
+    void drawMenu(Graphics ctx, Font font, int mx, int my) {
         if (menu < 0) return;
         List<String> items = menuItems();
         menuWidth = items.stream().mapToInt(font::width).max().orElse(0) + 8;
         menuX = Math.min(menuX, ctx.guiWidth() - menuWidth - 5);
         menuY = Math.min(menuY, ctx.guiHeight() - items.size() * MENU_ROW - 5);
         ctx.nextStratum();
-        TooltipRenderUtil.extractTooltipBackground(ctx, menuX, menuY, menuWidth, items.size() * MENU_ROW, null);
+        ctx.tooltipBackground(menuX, menuY, menuWidth, items.size() * MENU_ROW);
         for (int i = 0; i < items.size(); i++) {
             int top = menuY + i * MENU_ROW;
             boolean hover = mx >= menuX && mx < menuX + menuWidth && my >= top && my < top + MENU_ROW;

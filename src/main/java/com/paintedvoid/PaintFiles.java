@@ -1,6 +1,9 @@
 package com.paintedvoid;
 
+import com.paintedvoid.compat.MobTextures;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import org.jspecify.annotations.Nullable;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -18,33 +21,57 @@ final class PaintFiles {
     /** Who painted what, in the order it was painted. */
     static final String PAINTERS = "painters.txt";
 
-    /** Ids that changed since Minecraft 1.21.5, so paintings from older worlds still find their block. */
+    /** Ids that changed in newer versions of Minecraft, so paintings from older worlds still find their block. */
     private static final Map<Identifier, Identifier> RENAMED = Map.of(
             Identifier.withDefaultNamespace("chain"), Identifier.withDefaultNamespace("iron_chain"));
 
     /** @param width only matters for mobs, 0 for everything else */
     record Painting(int[] pixels, int width, String painter) {}
 
-    static String fileName(Identifier key) {
-        return key.getNamespace() + "__" + key.getPath().replace('/', '~') + ".png";
+    private static String name(String namespace, String path) { return namespace + "__" + path.replace('/', '~'); }
+
+    private static String name(Identifier key) { return name(key.getNamespace(), MobTextures.toFile(key)); }
+
+    /** What it was called in worlds from older versions, or null if that's the same. */
+    private static @Nullable String oldName(Identifier key) {
+        for (var renamed : RENAMED.entrySet()) if (renamed.getValue().equals(key)) return name(renamed.getKey());
+        String path = MobTextures.toOtherFile(key);
+        return path == null ? null : name(key.getNamespace(), path);
     }
 
+    private static Path effects(Path dir, String name) { return dir.resolve("effects").resolve(name + ".effects"); }
+
+    static Path file(Path dir, Identifier key) { return dir.resolve(name(key) + ".png"); }
+
     /** The effects of the painting that can still be changed. Only the clients know what's in there. */
-    static Path effects(Path dir, Identifier key) {
-        String name = fileName(key);
-        return dir.resolve("effects").resolve(name.substring(0, name.length() - 4) + ".effects");
+    static Path effects(Path dir, Identifier key) { return effects(dir, name(key)); }
+
+    /** The same for reading, because they can still have an older name, like their painting. */
+    static Path savedEffects(Path dir, Identifier key) {
+        Path file = effects(dir, key);
+        String old = oldName(key);
+        return old == null || Files.exists(file) || Files.exists(file(dir, key)) ? file : effects(dir, old);
+    }
+
+    /** After something was painted again, its files with an older name aren't needed any more. */
+    static void deleteOld(Path dir, Identifier key) throws IOException {
+        String old = oldName(key);
+        if (old == null) return;
+        Files.deleteIfExists(dir.resolve(old + ".png"));
+        Files.deleteIfExists(effects(dir, old));
     }
 
     private static Identifier keyFromFile(String name) {
         String base = name.substring(0, name.length() - 4);
         int i = base.indexOf("__");
         if (i < 0) return null;
-        return parseKey(base.substring(0, i) + ":" + base.substring(i + 2).replace('~', '/'));
+        String path = MobTextures.fromFile(base.substring(0, i), base.substring(i + 2).replace('~', '/'));
+        return path == null ? null : parseKey(base.substring(0, i) + ":" + path);
     }
 
     private static Identifier parseKey(String s) {
         Identifier key = Identifier.tryParse(s);
-        return key == null ? null : RENAMED.getOrDefault(key, key);
+        return key == null || BuiltInRegistries.BLOCK.containsKey(key) ? key : RENAMED.getOrDefault(key, key);
     }
 
     /** All paintings in a folder, without opening them. */
@@ -55,7 +82,10 @@ final class PaintFiles {
             files.forEach(p -> {
                 String name = p.getFileName().toString();
                 Identifier key = name.endsWith(".png") ? keyFromFile(name) : null;
-                if (key != null) out.put(key, p);
+                if (key == null) return;
+                // one with an older name was painted before
+                if (name.equals(name(key) + ".png")) out.put(key, p);
+                else out.putIfAbsent(key, p);
             });
         } catch (IOException e) {
             PaintedVoid.LOGGER.error("Could not list paintings in {}", dir, e);
@@ -68,8 +98,11 @@ final class PaintFiles {
         BufferedImage img = ImageIO.read(file.toFile());
         if (img == null) return null;
         int width = img.getWidth(), height = img.getHeight();
-        if (PaintKeys.isMobKey(key))
-            return PaintKeys.isRightSize(key, width * height, width) ? new Painting(img.getRGB(0, 0, width, height, null, 0, width), width, "") : null;
+        if (PaintKeys.isMobKey(key)) {
+            if (!PaintKeys.isRightSize(key, width * height, width)) return null;
+            int[] px = MobTextures.update(key, img.getRGB(0, 0, width, height, null, 0, width), width);
+            return px == null ? null : new Painting(px, width, "");
+        }
         int w = PaintKeys.imageWidth(key), h = PaintKeys.imageHeight(key);
         if (width == w && height == h) return new Painting(PaintKeys.fromImage(key, img.getRGB(0, 0, w, h, null, 0, w)), 0, "");
         if (!PaintKeys.isShapeKey(key) && width == PaintKeys.SIZE && height == PaintKeys.SIZE) {

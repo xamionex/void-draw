@@ -1,8 +1,10 @@
 package com.paintedvoid.client;
 
+import com.paintedvoid.client.compat.ClientCompat;
+import com.paintedvoid.client.compat.Graphics;
+import com.paintedvoid.client.compat.ModScreen;
 import com.paintedvoid.net.Payloads;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.Tooltip;
@@ -14,7 +16,7 @@ import net.minecraft.util.FormattedCharSequence;
 import java.util.List;
 
 /** Brings over the paintings of another world. */
-public class ImportScreen extends Screen {
+public class ImportScreen extends ModScreen {
     private final Screen parent;
     private List<Payloads.Source> sources;
     private Payloads.ImportDone done;
@@ -46,9 +48,8 @@ public class ImportScreen extends Screen {
     protected void init() {
         int x = width / 2 - 155, y = height / 2 - 50;
         if (source() != null && done == null) {
-            CycleButton<Integer> world = addRenderableWidget(CycleButton.<Integer>builder(i -> Component.literal(sources.get(i).world() + (sources.get(i).current() ? " (this world)" : "")), chosen)
-                    .withValues(java.util.stream.IntStream.range(0, sources.size()).boxed().toList())
-                    .create(x, y, 310, 20, Component.translatable("paintedvoid.import.world"), (b, value) -> {
+            CycleButton<Integer> world = addRenderableWidget(ClientCompat.choice(i -> Component.literal(sources.get(i).world() + (sources.get(i).current() ? " (this world)" : "")), chosen,
+                    java.util.stream.IntStream.range(0, sources.size()).boxed().toList(), x, y, 310, Component.translatable("paintedvoid.import.world"), value -> {
                         chosen = value;
                         rebuildWidgets();
                     }));
@@ -80,8 +81,8 @@ public class ImportScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor ctx) {
-        super.extractRenderState(ctx);
+    protected void draw(Graphics ctx) {
+        super.draw(ctx);
         ctx.centeredText(font, title, width / 2, 14, 0xFFFFFFFF);
         int y = height / 2 + 6;
         for (FormattedCharSequence line : font.split(text(), 310)) {
@@ -91,7 +92,7 @@ public class ImportScreen extends Screen {
     }
 
     @Override
-    public void onClose() { minecraft.gui.setScreen(new OptionsScreen(parent)); }
+    public void onClose() { ClientCompat.open(new OptionsScreen(parent)); }
 
     /** The host has to keep running to read the files. */
     @Override

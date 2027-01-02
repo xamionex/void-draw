@@ -144,7 +144,11 @@ float look_fog(float fog) {
 vec4 look_terrain(mat4 inverseMatrix, vec3 light) {
     int look = Looks[0];
     vec2 screen = gl_FragCoord.xy / ScreenAndTime.xy;
-    vec4 at = inverseMatrix * vec4(screen * 2.0 - 1.0, gl_FragCoord.z, 1.0);
+    //? if >=26.2 {
+    float depth = gl_FragCoord.z;
+    //?} else
+    /*float depth = gl_FragCoord.z * 2.0 - 1.0;*/
+    vec4 at = inverseMatrix * vec4(screen * 2.0 - 1.0, depth, 1.0);
     vec3 pos = at.xyz / at.w;
     vec3 normal = normalize(cross(dFdx(pos), dFdy(pos)));
     if (dot(normal, pos) > 0.0) normal = -normal;

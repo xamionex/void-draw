@@ -1,11 +1,9 @@
 package com.paintedvoid;
 
-import net.minecraft.core.component.DataComponents;
+import com.paintedvoid.compat.PaintCompat;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.sheep.Sheep;
@@ -18,12 +16,11 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
-import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.equipment.EquipmentAsset;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -84,14 +81,14 @@ public final class PaintKeys {
     /** The half of a block that a player broke or looks at. */
     public static Identifier of(BlockState state) {
         Identifier key = of(state.getBlock());
-        if (state.getValueOrElse(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER) == DoubleBlockHalf.LOWER) return key;
+        if (state.getOptionalValue(BlockStateProperties.DOUBLE_BLOCK_HALF).orElse(DoubleBlockHalf.LOWER) == DoubleBlockHalf.LOWER) return key;
         Identifier top = topOf(key);
         return top == null ? key : top;
     }
 
     /** The block with this key, which is air if there is none. */
     public static Block block(Identifier key) {
-        return BuiltInRegistries.BLOCK.getValue(isTopKey(key) ? otherHalf(key) : key);
+        return PaintCompat.block(isTopKey(key) ? otherHalf(key) : key);
     }
 
     /** Face order matches Direction: down, up, north, south, west, east. */
@@ -112,13 +109,11 @@ public final class PaintKeys {
 
     /** Beds are painted on their real shape (mattress, pillow end and legs), not as a cube. */
     public static boolean isBedKey(Identifier key) {
-        return !isItemKey(key) && !isArmorKey(key) && BuiltInRegistries.BLOCK.getValue(key) instanceof BedBlock;
+        return !isItemKey(key) && !isArmorKey(key) && PaintCompat.block(key) instanceof BedBlock;
     }
 
     /** Worn armour, e.g. "minecraft:armor/iron" for a whole set. Before 2.4.0 there was only this, so it's on every piece that has no painting of its own. */
-    public static Identifier armor(ResourceKey<EquipmentAsset> asset) {
-        return Identifier.fromNamespaceAndPath(asset.identifier().getNamespace(), ARMOR + asset.identifier().getPath());
-    }
+    public static Identifier armor(Identifier set) { return set.withPrefix(ARMOR); }
 
     public static boolean isArmorKey(Identifier key) {
         return isArmorSet(key) || isArmorPiece(key);
@@ -156,12 +151,9 @@ public final class PaintKeys {
 
     /** The key of a worn helmet, chestplate, leggings or boots, or null for anything else. */
     public static Identifier armorOf(ItemStack stack) {
-        var eq = stack.get(DataComponents.EQUIPPABLE);
-        if (eq == null || eq.assetId().isEmpty()) return null;
-        if (eq.slot().getType() != EquipmentSlot.Type.HUMANOID_ARMOR) return null;
-        if (stack.has(DataComponents.GLIDER)) return null; // elytra aren't body armour
-        for (ArmorPiece piece : ArmorPiece.values())
-            if (piece.slot == eq.slot()) return armor(eq.assetId().get()).withPath(path -> piece.prefix() + path.substring(ARMOR.length()));
+        PaintCompat.Armor armor = PaintCompat.armor(stack);
+        if (armor == null) return null;
+        for (ArmorPiece piece : ArmorPiece.values()) if (piece.slot == armor.slot()) return armor.set().withPrefix(piece.prefix());
         return null;
     }
 
@@ -175,13 +167,13 @@ public final class PaintKeys {
      */
     public static Identifier of(Entity entity) {
         if (!isMobOrBoat(entity) || entity instanceof EnderDragon) return null;
-        Identifier id = EntityType.getKey(entity.getType());
+        Identifier id = PaintCompat.kind(entity);
         return Identifier.fromNamespaceAndPath(id.getNamespace(), (entity instanceof Mob mob && mob.isBaby() ? BABY : MOB) + id.getPath());
     }
 
     /** Boats are painted in the same way as mobs. */
     public static boolean isMobOrBoat(Entity entity) {
-        return entity instanceof Mob || entity instanceof AbstractBoat;
+        return entity instanceof Mob || PaintCompat.isBoat(entity);
     }
 
     public static boolean isMobKey(Identifier key) {
@@ -234,21 +226,24 @@ public final class PaintKeys {
     public static List<MobLayer> layersOf(Entity entity) {
         return switch (entity) {
             case Sheep sheep when !sheep.isSheared() -> List.of(MobLayer.WOOL);
-            case TropicalFish fish -> List.of(fish.getPattern().base() == TropicalFish.Base.SMALL ? MobLayer.SMALL_PATTERN : MobLayer.LARGE_PATTERN);
+            case TropicalFish fish -> List.of(PaintCompat.pattern(fish).base() == TropicalFish.Base.SMALL ? MobLayer.SMALL_PATTERN : MobLayer.LARGE_PATTERN);
             case Horse horse when horse.getMarkings() != Markings.NONE -> List.of(MobLayer.MARKINGS);
             case Wolf wolf when wolf.isTame() -> List.of(MobLayer.COLLAR);
             case Cat cat when cat.isTame() -> List.of(MobLayer.COLLAR);
             case Entity e when e.getType() == EntityTypes.SLIME -> List.of(MobLayer.OUTSIDE);
-            case Entity e when e.getType() == EntityTypes.DROWNED || e.getType() == EntityTypes.STRAY || e.getType() == EntityTypes.BOGGED -> List.of(MobLayer.CLOTHES);
-            case Mob mob when mob.getType() == EntityTypes.FROSTBITE && !mob.isBaby() -> List.of(MobLayer.CLOTHES);
+            case Mob mob when PaintCompat.hasClothes(mob) -> List.of(MobLayer.CLOTHES);
             default -> List.of();
         };
     }
 
-    public static EntityType<?> mobType(Identifier key) {
-        String path = key.getPath().substring(key.getPath().indexOf('/') + 1);
-        return BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.fromNamespaceAndPath(key.getNamespace(), path));
-    }
+    /** The ID of a kind of mob or boat. */
+    private static Identifier kind(Identifier key) { return key.withPath(path -> path.substring(path.indexOf('/') + 1)); }
+
+    /** @return false if it's from another version or a mod that isn't there */
+    public static boolean mobExists(Identifier key) { return PaintCompat.type(kind(key)).isPresent(); }
+
+    /** Another one that isn't in the world. @return null if that doesn't work */
+    public static Entity createMob(Identifier key, Level level) { return PaintCompat.create(kind(key), level); }
 
     /** Mob paintings are as large as the texture of the mob, which only clients know. All others have a fixed size. */
     public static boolean isRightSize(Identifier key, int pixels, int width) {
@@ -266,7 +261,7 @@ public final class PaintKeys {
 
     /** Water, lava and any modded liquid block. */
     public static boolean isLiquid(Identifier key) {
-        return !isItemKey(key) && BuiltInRegistries.BLOCK.getValue(key) instanceof LiquidBlock;
+        return !isItemKey(key) && PaintCompat.block(key) instanceof LiquidBlock;
     }
 
     public static int pixels(Identifier key) {
@@ -347,15 +342,13 @@ public final class PaintKeys {
             return Component.literal(b + name + " (worn)");
         }
         if (isMobKey(key)) {
-            Component name = mobType(key).getDescription();
+            Component name = PaintCompat.kindName(kind(key));
             if (isBabyKey(key)) name = Component.literal("Baby ").append(name);
             MobLayer layer = mobLayer(key);
             return layer == null ? name : Component.empty().append(name).append(" " + layer.label);
         }
         if (isItemKey(key)) {
-            Identifier itemId = Identifier.fromNamespaceAndPath(key.getNamespace(), key.getPath().substring(5));
-            // not the name of a stack: that calls potions without an effect "Uncraftable Potion"
-            return BuiltInRegistries.ITEM.getValue(itemId).components().getOrDefault(DataComponents.ITEM_NAME, CommonComponents.EMPTY);
+            return PaintCompat.itemName(key.withPath(path -> path.substring(5)));
         }
         Component name = block(key).getName();
         return isTopKey(key) ? Component.empty().append(name).append(" (top)") : name;

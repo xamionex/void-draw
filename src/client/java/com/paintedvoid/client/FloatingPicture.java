@@ -32,7 +32,7 @@ final class FloatingPicture {
         int w = area.x2() - area.x1(), h = area.y2() - area.y1();
         double scale = fit ? Math.min(1, Math.min((double) w / source.w(), (double) h / source.h())) : 1;
         this.shown = source.resized(Math.max(1, (int) Math.round(source.w() * scale)), Math.max(1, (int) Math.round(source.h() * scale)));
-        moveTo(side, area, x, y);
+        place(side, area, x, y);
         keepInside();
     }
 
@@ -46,7 +46,7 @@ final class FloatingPicture {
 
     private static int inside(int start, int size, int from, int to) { return Math.clamp(start, Math.min(from, to - size), Math.max(from, to - size)); }
 
-    void moveTo(ShapeModel.Face side, Match.Area area, double x, double y) {
+    void place(ShapeModel.Face side, Match.Area area, double x, double y) {
         this.side = side;
         this.area = area;
         middleX = x;

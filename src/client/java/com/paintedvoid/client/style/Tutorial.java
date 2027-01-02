@@ -1,13 +1,13 @@
 package com.paintedvoid.client.style;
 
-import com.paintedvoid.client.mixin.StyleTooltipAccessor;
+import com.paintedvoid.client.compat.ClientCompat;
+import com.paintedvoid.client.compat.Graphics;
+import com.paintedvoid.client.compat.Input;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -86,7 +86,7 @@ public final class Tutorial {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (finished) return false;
         boolean inside = isInside(event.x(), event.y());
-        if (inside && !next.mouseClicked(event, doubleClick) && skip.isVisible()) skip.mouseClicked(event, doubleClick);
+        if (inside && !Input.click(next, event, doubleClick) && ClientCompat.isVisible(skip)) Input.click(skip, event, doubleClick);
         return inside || isQuestion();
     }
 
@@ -105,7 +105,7 @@ public final class Tutorial {
 
     // ------------------------------------------------------------------ drawing, after the screen
 
-    public void draw(GuiGraphicsExtractor ctx) {
+    public void draw(Graphics ctx) {
         if (finished) return;
         Step step = steps.get(at);
         List<FormattedCharSequence> lines = font.split(step.text, WIDTH);
@@ -114,22 +114,22 @@ public final class Tutorial {
         choosePlace(place);
         // no tooltips of what's below the text or dark
         int mx = ctx.mouseX(), my = ctx.mouseY();
-        if (isInside(mx, my) || place == null || mx < place.left() || mx >= place.right() || my < place.top() || my >= place.bottom()) ((StyleTooltipAccessor) ctx).paintedvoid$setTooltip(null);
+        if (isInside(mx, my) || place == null || mx < place.left() || mx >= place.right() || my < place.top() || my >= place.bottom()) ctx.clearTooltip();
         ctx.nextStratum();
         if (place == null) ctx.fill(0, 0, screen.width, screen.height, DARK);
         else drawFrame(ctx, place);
-        TooltipRenderUtil.extractTooltipBackground(ctx, x - PADDING + 3, y - PADDING + 3, WIDTH + 2 * PADDING - 6, height + 2 * PADDING - 6, null);
+        ctx.tooltipBackground(x - PADDING + 3, y - PADDING + 3, WIDTH + 2 * PADDING - 6, height + 2 * PADDING - 6);
         for (int i = 0; i < lines.size(); i++) ctx.text(font, lines.get(i), x, y + i * 10, 0xFFFFFFFF);
         next.setMessage(text(isQuestion() ? "yes" : "got_it", at + 1, steps.size()));
         next.setPosition(x, y + height - BUTTON);
         skip.setPosition(x + WIDTH - skip.getWidth(), y + height - BUTTON);
-        skip.setVisible(at < steps.size() - 1);
-        next.extractRenderState(ctx);
-        if (skip.isVisible()) skip.extractRenderState(ctx);
+        ClientCompat.setVisible(skip, at < steps.size() - 1);
+        ctx.widget(next);
+        ctx.widget(skip);
     }
 
     /** Everything else gets darker. */
-    private void drawFrame(GuiGraphicsExtractor ctx, ScreenRectangle place) {
+    private void drawFrame(Graphics ctx, ScreenRectangle place) {
         int left = place.left() - 3, top = place.top() - 3, right = place.right() + 3, bottom = place.bottom() + 3;
         ctx.fill(0, 0, screen.width, top, DARK);
         ctx.fill(0, bottom, screen.width, screen.height, DARK);

@@ -1,5 +1,7 @@
 package com.paintedvoid;
 
+import com.paintedvoid.compat.Compat;
+import com.paintedvoid.compat.PaintCompat;
 import com.paintedvoid.net.Payloads;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
@@ -8,7 +10,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.permissions.Permissions;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Util;
 import net.minecraft.world.damagesource.DamageSource;
@@ -17,7 +18,6 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -171,7 +171,7 @@ public final class PaintServer {
 
     /** Only the host of a world and operators can change the options. */
     public boolean canChangeOptions(ServerPlayer player) {
-        return server.isSingleplayerOwner(player.nameAndId()) || player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
+        return Compat.isHost(player, server);
     }
 
     public void sendOptions(ServerPlayer player) {
@@ -204,7 +204,8 @@ public final class PaintServer {
             int w = mob ? mobWidths.get(key) : PaintKeys.imageWidth(key), h = mob ? px.length / w : PaintKeys.imageHeight(key);
             BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
             img.setRGB(0, 0, w, h, mob ? px : PaintKeys.toImage(key, px), 0, w);
-            ImageIO.write(img, "png", dir.resolve(PaintFiles.fileName(key)).toFile());
+            ImageIO.write(img, "png", PaintFiles.file(dir, key).toFile());
+            PaintFiles.deleteOld(dir, key);
             Files.writeString(dir.resolve(PaintFiles.PAINTERS), key + "\t" + painter + "\n",
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
@@ -214,7 +215,7 @@ public final class PaintServer {
 
     /** Empty if there are none. */
     private static byte[] loadEffects(Path dir, Identifier key) {
-        Path file = PaintFiles.effects(dir, key);
+        Path file = PaintFiles.savedEffects(dir, key);
         try {
             if (Files.exists(file) && Files.size(file) <= Payloads.MAX_EFFECT_BYTES) return Files.readAllBytes(file);
         } catch (IOException e) {
@@ -357,7 +358,7 @@ public final class PaintServer {
     private void tellBusy(ServerPlayer player, Identifier key, UUID owner) {
         ServerPlayer other = server.getPlayerList().getPlayer(owner);
         String who = other != null ? other.getName().getString() : "someone";
-        player.sendOverlayMessage(Component.literal(who + " is painting ").append(PaintKeys.displayName(key))
+        Compat.overlay(player, Component.literal(who + " is painting ").append(PaintKeys.displayName(key))
                 .append(" right now!").withStyle(ChatFormatting.GRAY));
     }
 
@@ -478,7 +479,7 @@ public final class PaintServer {
     /** @return whether the attack counts. For mobs, onDamage decides that. */
     public boolean onAttack(ServerPlayer player, Entity target) {
         if (PaintKeys.isMobOrBoat(target)) requestMob(player, target, false);
-        return !(target instanceof AbstractBoat && is(PaintOption.INVULNERABLE_MOBS) && isPosing(target));
+        return !(PaintCompat.isBoat(target) && is(PaintOption.INVULNERABLE_MOBS) && isPosing(target));
     }
 
     /** Is someone painting this mob, or one that rides with it? */
@@ -613,7 +614,7 @@ public final class PaintServer {
         if (left <= 0) return false;
         if (tell) {
             long seconds = left / 1000 + 1;
-            player.sendOverlayMessage(Component.literal("You let someone else paint ").append(PaintKeys.displayName(key))
+            Compat.overlay(player, Component.literal("You let someone else paint ").append(PaintKeys.displayName(key))
                     .append(String.format(". You can again in %d:%02d.", seconds / 60, seconds % 60)).withStyle(ChatFormatting.GRAY));
         }
         return true;
@@ -638,7 +639,7 @@ public final class PaintServer {
     public void scanArmor() {
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             if (p.isSpectator()) continue;
-            for (EquipmentSlot slot : EquipmentSlot.VALUES) {
+            for (EquipmentSlot slot : EquipmentSlot.values()) {
                 if (slot.getType() != EquipmentSlot.Type.HUMANOID_ARMOR) continue;
                 Identifier key = PaintKeys.armorOf(p.getItemBySlot(slot));
                 request(p, key == null || knowsArmorPieces(p) ? key : PaintKeys.armorSet(key), true);

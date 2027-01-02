@@ -1,7 +1,6 @@
 package com.paintedvoid;
 
 import com.paintedvoid.net.Payloads;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 
 import java.io.IOException;
@@ -49,7 +48,7 @@ final class Importer {
     /** Things from mods that aren't here can't be painted. */
     private boolean exists(Identifier key) {
         if (!PaintKeys.isMobKey(key)) return valid.contains(key);
-        return BuiltInRegistries.ENTITY_TYPE.getKey(PaintKeys.mobType(key)).getPath().equals(key.getPath().substring(key.getPath().indexOf('/') + 1));
+        return PaintKeys.mobExists(key);
     }
 
     private Map<Identifier, Path> missing(Path folder) {

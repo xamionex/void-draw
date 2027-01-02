@@ -1,5 +1,6 @@
 package com.paintedvoid.client;
 
+import com.paintedvoid.client.compat.ClientCompat;
 import com.paintedvoid.net.Payloads;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
@@ -34,7 +35,7 @@ public final class BusyPlayers {
     }
 
     static void tick(Minecraft client) {
-        boolean busy = client.gui.screen() instanceof PaintScreen;
+        boolean busy = ClientCompat.screen() instanceof PaintScreen;
         if (client.player == null || busy == reported || !ClientPlayNetworking.canSend(Payloads.Busy.ID)) return;
         reported = busy;
         ClientPlayNetworking.send(new Payloads.Busy(busy));

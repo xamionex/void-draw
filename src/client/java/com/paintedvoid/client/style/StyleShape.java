@@ -1,16 +1,9 @@
 package com.paintedvoid.client.style;
 
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import it.unimi.dsi.fastutil.floats.FloatArrayList;
-import it.unimi.dsi.fastutil.ints.IntArrayList;
+import com.paintedvoid.client.compat.Quads;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
-import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
-import org.joml.Matrix3x2f;
-import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.List;
@@ -18,44 +11,28 @@ import java.util.ArrayList;
 import java.util.Map;
 
 /** Rectangles with smooth round corners and an edge, for one button or something like it. Positions are relative to its top left corner. */
-final class StyleShape implements GuiElementRenderState {
+final class StyleShape {
     /** What fits around the outside of a widget, for things that glow. */
     private static final int MARGIN = 2;
 
     final int width, height;
     private final int x, y, alpha;
-    private final Matrix3x2f pose;
-    private final @Nullable ScreenRectangle scissor, bounds;
-    /** Boxes with four positions and the colors at the top and the bottom. */
-    private final FloatArrayList boxes = new FloatArrayList();
-    private final IntArrayList colors = new IntArrayList();
+    private final Quads quads = new Quads();
 
-    private StyleShape(int x, int y, int width, int height, int alpha, Matrix3x2f pose, @Nullable ScreenRectangle scissor) {
+    StyleShape(int x, int y, int width, int height, int alpha) {
         this.x = x;
         this.y = y;
         this.width = width;
         this.height = height;
         this.alpha = alpha;
-        this.pose = pose;
-        this.scissor = scissor;
-        ScreenRectangle all = new ScreenRectangle(x - MARGIN, y - MARGIN, width + 2 * MARGIN, height + 2 * MARGIN).transformMaxBounds(pose);
-        this.bounds = scissor == null ? all : scissor.intersection(all);
     }
 
-    static StyleShape start(GuiGraphicsExtractor ctx, int x, int y, int width, int height, int alpha) {
-        StyleShape shape = new StyleShape(x, y, width, height, alpha, new Matrix3x2f(ctx.pose()), ctx.scissorStack.peek());
-        if (shape.bounds != null) ctx.guiRenderState.addGuiElement(shape);
-        return shape;
-    }
+    void draw(GuiGraphicsExtractor ctx) { quads.draw(ctx, new ScreenRectangle(x - MARGIN, y - MARGIN, width + 2 * MARGIN, height + 2 * MARGIN)); }
 
     void fill(float x0, float y0, float x1, float y1, int top, int bottom) {
         if (x1 <= x0 || y1 <= y0 || (top | bottom) >>> 24 == 0) return;
-        boxes.add(x + x0);
-        boxes.add(y + y0);
-        boxes.add(x + x1);
-        boxes.add(y + y1);
-        colors.add(faded(top, alpha / 255f));
-        colors.add(faded(bottom, alpha / 255f));
+        int up = faded(top, alpha / 255f), down = faded(bottom, alpha / 255f);
+        quads.add(x + x0, y + y0, up, x + x0, y + y1, down, x + x1, y + y1, down, x + x1, y + y0, up);
     }
 
     private static int faded(int color, float part) { return color & 0xFFFFFF | Math.round((color >>> 24) * part) << 24; }
@@ -120,21 +97,4 @@ final class StyleShape implements GuiElementRenderState {
             return runs;
         });
     }
-
-    @Override
-    public void buildVertices(VertexConsumer vc) {
-        for (int i = 0; i < colors.size() / 2; i++) {
-            float x0 = boxes.getFloat(4 * i), y0 = boxes.getFloat(4 * i + 1), x1 = boxes.getFloat(4 * i + 2), y1 = boxes.getFloat(4 * i + 3);
-            int top = colors.getInt(2 * i), bottom = colors.getInt(2 * i + 1);
-            vc.addVertexWith2DPose(pose, x0, y0).setColor(top);
-            vc.addVertexWith2DPose(pose, x0, y1).setColor(bottom);
-            vc.addVertexWith2DPose(pose, x1, y1).setColor(bottom);
-            vc.addVertexWith2DPose(pose, x1, y0).setColor(top);
-        }
-    }
-
-    @Override public GuiPipeline pipeline() { return GuiPipeline.DEFAULT; }
-    @Override public TextureSetup textureSetup() { return TextureSetup.noTexture(); }
-    @Override public @Nullable ScreenRectangle scissorArea() { return scissor; }
-    @Override public @Nullable ScreenRectangle bounds() { return bounds; }
 }
